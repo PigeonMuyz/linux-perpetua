@@ -1,0 +1,4 @@
+Host handoff checks using linux-perpetua PR #161 at f52d38d
+Original recovery FDT, release DTBs and v26 kernel bounds. No Android input.
+PASS synthetic bomb input | bomb accepted (exit 0) | 19/19 other built-ins declined (exit 2)
+PASS unmodified OrangeFox FDT | bomb accepted (exit 0) | 19/19 other built-ins declined (exit 2)

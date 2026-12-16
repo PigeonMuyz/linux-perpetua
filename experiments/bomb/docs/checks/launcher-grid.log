@@ -1,0 +1,6 @@
+Synthetic geometry at 2.75 scale portrait (4, 5) landscape (4, 2)
+PASS reflowSlots shared=False landscape 4x2=() 4x1=(0, 4, 8, 12)
+PASS placeItemAfter shared=False landscape 4x2=() 4x1=(0, 4, 8, 12)
+PASS reflowSlots shared=True landscape 4x2=() 4x1=(0, 4, 8)
+PASS placeItemAfter shared=True landscape 4x2=() 4x1=(0, 4, 8)
+PASS capped height admits an anchor on the next empty page in 6336 cases

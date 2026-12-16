@@ -1,0 +1,50 @@
+--- a/drivers/iio/imu/st_lsm6dsx/st_lsm6dsx_core.c
++++ b/drivers/iio/imu/st_lsm6dsx/st_lsm6dsx_core.c
+@@ -1714,7 +1714,21 @@
+ 
+ 	hw->settings = &st_lsm6dsx_sensor_settings[i];
+ 
+-	if (hw->settings->shub_settings.page_mux.addr) {
++	/*
++	 * A device with an unused sensor hub may share a board footprint
++	 * with other IMUs. Never write a page selector before the ID check.
++	 * On these boards a shadowed register bank fails closed. A second
++	 * read below must agree before the normal reset and configuration.
++	 */
++	if (id == ST_LSM6DSO_ID &&
++	    device_property_read_bool(hw->dev, "st,disable-sensor-hub")) {
++		err = regmap_read(hw->regmap, ST_LSM6DSX_REG_WHOAMI_ADDR, &data);
++		if (err < 0)
++			return dev_err_probe(hw->dev, err, "LSM6DSO ID read failed\n");
++		if (data != hw->settings->id[j].wai)
++			return dev_err_probe(hw->dev, -ENODEV,
++					     "LSM6DSO ID mismatch 0x%02x\n", data);
++	} else if (hw->settings->shub_settings.page_mux.addr) {
+ 		/*
+ 		 * If the IMU has the shub page selected on init, for example
+ 		 * after a CPU watchdog reset while the page is selected, the
+@@ -1742,6 +1756,9 @@
+ 		dev_err(hw->dev, "unsupported whoami [%02x]\n", data);
+ 		return -ENODEV;
+ 	}
++
++	if (id == ST_LSM6DSO_ID)
++		dev_info(hw->dev, "LSM6DSO ID verified\n");
+ 
+ 	*name = st_lsm6dsx_sensor_settings[i].id[j].name;
+ 
+@@ -2628,9 +2645,11 @@
+ 			return err;
+ 	}
+ 
+-	err = st_lsm6dsx_init_shub(hw);
+-	if (err < 0)
+-		return err;
++	if (!device_property_read_bool(hw->dev, "st,disable-sensor-hub")) {
++		err = st_lsm6dsx_init_shub(hw);
++		if (err < 0)
++			return err;
++	}
+ 
+ 	return st_lsm6dsx_init_hw_timer(hw);
+ }

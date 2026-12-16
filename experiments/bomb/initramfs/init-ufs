@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Read-only by default. Persistent mode requires a separate prepared ext4 file.
+# Read-only by default. Persistent mode requires a prepared Denial store or legacy image.
 export PATH=/bin
 /bin/busybox --install -s /bin
 mount -t proc proc /proc || exit 1
@@ -101,6 +101,10 @@ mount -t squashfs -o ro /dev/loop0 /run/bomb/lower || stop squashfs
 base=/run/bomb
 persist=no
 replay=no
+dedicated=no
+if [ "$(dd if="$dev" bs=1 skip=1144 count=11 2>/dev/null)" = DENIAL_DATA ]; then
+    dedicated=yes
+fi
 if [ -x /bomb-shutdown ]; then
     # By default skip a dirty journal after a hard reset. Only a system
     # verified against the digest above may be used for a volatile boot.
@@ -108,10 +112,13 @@ if [ -x /bomb-shutdown ]; then
     clean=$(od -An -tu2 -j1082 -N2 "$dev" | tr -d ' ')
     if [ -n "$flags" ] && [ "$clean" = 1 ] && [ $((flags & 4)) = 0 ]; then
         persist=yes
-    elif [ -f /replay-carrier-journal ] && [ "$flags" = 65606 ] && [ "$clean" = 1 ] &&
+    elif { { [ "$dedicated" = yes ] && [ "$flags" = 70 ]; } ||
+           { [ -f /replay-carrier-journal ] && [ "$flags" = 65606 ]; }; } &&
+         [ "$clean" = 1 ] &&
          [ "$(od -An -tu4 -j1428 -N4 "$dev" | tr -d ' ')" = 0 ]; then
-        # Explicit maintenance build, only on the previously checked carrier
-        # with needs_recovery as the only difference from the clean geometry.
+        # Automatic only on the dedicated ext4 volume. The original Android
+        # carrier requires explicit opt-in. Accept only a journal bit change
+        # from a known layout without recorded errors.
         persist=yes
         replay=yes
     else
@@ -121,11 +128,28 @@ if [ -x /bomb-shutdown ]; then
     fi
 fi
 if [ "$persist" = yes ]; then
-    # Keep the verified system in RAM. Only the named state filesystem is
-    # an overlay upper layer. Never format, resize or repair a partition here.
+    # Never format, resize or run fsck from the boot path.
     state=$dir/state.ext4
+    store=$dir/store
+    private_dir() {
+        [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c '%u:%g:%a' "$1")" = 0:0:700 ]
+    }
+    valid_store() {
+        [ "$dedicated" = yes ] && private_dir "$store" &&
+        [ -f "$store/layout" ] && [ ! -L "$store/layout" ] &&
+        [ "$(stat -c '%u:%g:%a:%h:%s' "$store/layout")" = 0:0:600:1:14 ] &&
+        [ "$(cat "$store/layout")" = bomb-store-v2 ] &&
+        [ -d "$store/upper" ] && [ ! -L "$store/upper" ] &&
+        [ -d "$store/work" ] && [ ! -L "$store/work" ] &&
+        [ -f "$store/boot-tested" ] && [ ! -L "$store/boot-tested" ] &&
+        [ "$(cat "$store/boot-tested")" = bomb-state-v1 ]
+    }
     check_state() {
-        [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c '%u:%g:%a' "$dir")" = 0:0:700 ] &&
+        private_dir "$dir" || return 1
+        if [ -e "$store" ] || [ -L "$store" ]; then
+            valid_store
+            return
+        fi
         [ -f "$state" ] && [ ! -L "$state" ] &&
         [ "$(stat -c '%u:%g:%a:%h:%s' "$state")" = 0:0:600:1:8589934592 ] &&
         [ "$(dd if="$state" bs=1 skip=1144 count=10 2>/dev/null)" = BOMB_STATE ]
@@ -148,18 +172,29 @@ if [ "$persist" = yes ]; then
         check_state || stop journal-state
         umount /run/bomb/media || stop journal-unmount
         sync
-        [ "$(od -An -tu4 -j1120 -N4 "$dev" | tr -d ' ')" = 65602 ] || stop journal-pending
+        [ "$(od -An -tu4 -j1120 -N4 "$dev" | tr -d ' ')" = "$((flags - 4))" ] || stop journal-pending
         [ "$(od -An -tu2 -j1082 -N2 "$dev" | tr -d ' ')" = 1 ] || stop journal-status
         [ "$(od -An -tu4 -j1428 -N4 "$dev" | tr -d ' ')" = 0 ] || stop journal-errors
     fi
     mount -t ext4 -o rw,nosuid,nodev,noexec,noatime "$dev" /run/bomb/media || stop state-media
     check_state || stop state-recheck
-    base=/run/bomb/state
-    mkdir -m 0700 "$base" || stop state-dir
-    losetup /dev/loop1 "$state" || stop state-loop
-    mount -t ext4 -o rw,noatime /dev/loop1 "$base" || stop state-mount
-    mkdir -p "$base/upper" "$base/work" || stop upper
-    for path in "$base/upper" "$base/work"; do [ ! -L "$path" ] || stop state-link; done
+    migrated=no
+    if [ "$dedicated" = yes ] && [ ! -d "$store" ] && [ -x /ufs-migrate ]; then
+        log 'Copying legacy settings and comparing checksums.'
+        /bin/sh /ufs-migrate || stop migration
+        valid_store || stop migrated-store
+        migrated=yes
+    fi
+    if valid_store; then
+        base=$store
+    else
+        base=/run/bomb/state
+        mkdir -m 0700 "$base" || stop state-dir
+        losetup /dev/loop1 "$state" || stop state-loop
+        mount -t ext4 -o rw,noatime /dev/loop1 "$base" || stop state-mount
+        mkdir -p "$base/upper" "$base/work" || stop upper
+        for path in "$base/upper" "$base/work"; do [ ! -L "$path" ] || stop state-link; done
+    fi
     mkdir -m 0700 /run/initramfs || stop exitrd
     mkdir /run/initramfs/dev /run/initramfs/sys /run/initramfs/proc /run/initramfs/run /run/initramfs/oldroot || stop exitrd-paths
     cp /bomb-shutdown /run/initramfs/shutdown || stop exitrd-copy
@@ -170,6 +205,10 @@ if [ "$persist" = yes ]; then
         echo 'STATE first mounted' >/run/bomb/state-status
         echo 'bomb-state-v1' >"$base/boot-tested" || stop state-test
         sync
+    fi
+    if [ "$base" = "$store" ]; then
+        touch /run/initramfs/direct-store || stop direct-marker
+        echo "STATE native userdata migrated=$migrated" >>/run/bomb/state-status
     fi
     if [ "${replay:-no}" = yes ]; then
         echo 'STATE ext4 journal replay complete, clean carrier, no recorded errors' >>/run/bomb/state-status
@@ -193,12 +232,12 @@ if [ -f /reboot.pub ]; then
     cp /ufs-reboot.service "$units/" || stop reboot-unit
     ln -s ../ufs-reboot.service "$units/multi-user.target.wants/ufs-reboot.service" || stop reboot-link
 fi
-cp /ufs-status /ufs-cpu /ufs-gpu /ufs-wireless-status /run/bomb/ || stop diagnostics
+cp /camera-status /sensors-status.sh /ufs-status /ufs-cpu /ufs-gpu /ufs-wireless-status /run/bomb/ || stop diagnostics
 if [ -d /wifi-modules ]; then
     cp -R /wifi-modules /ufs-wifi /run/bomb/ || stop wifi
     if [ -f /ufs-wifi-debug ]; then cp /ufs-wifi-debug /run/bomb/ || stop wifi-debug; fi
     mkdir -p /run/NetworkManager/conf.d || stop wifi-nm
-    printf '%s\n' '[keyfile]' 'unmanaged-devices=interface-name:ap0;interface-name:wlan1;interface-name:p2p0' >/run/NetworkManager/conf.d/90-bomb-wifi.conf
+    printf '%s\n' '[keyfile]' 'unmanaged-devices=interface-name:usb0;interface-name:ap0;interface-name:wlan1;interface-name:p2p0' >/run/NetworkManager/conf.d/90-bomb-wifi.conf
     cp /ufs-wifi.service "$units/" || stop wifi-unit
     ln -s ../ufs-wifi.service "$units/multi-user.target.wants/ufs-wifi.service" || stop wifi-link
 fi
@@ -224,6 +263,21 @@ if [ -f /render-profile ]; then
     touch /run/bomb/render-profile
     printf '%s\n' '[Service]' 'Environment=DENIAL_RENDER_AUDIT=1' >"$units/denial.service.d/97-render-audit.conf"
 fi
+# The ST direct-read path waits three ODR periods per axis. Set the
+# supported rate once, before clients open the device. Leave buffers off.
+for sensor in /sys/bus/iio/devices/iio:device*; do
+    [ -r "$sensor/name" ] || continue
+    case "$(readlink -f "$sensor")/$(cat "$sensor/name")" in
+        */11012000.spi/*/lsm6dso_accel) rate=208 ;;
+        */11012000.spi/*/lsm6dso_gyro) rate=104 ;;
+        *) continue ;;
+    esac
+    if [ -w "$sensor/sampling_frequency" ] &&
+       grep -qw "$rate.000" "$sensor/sampling_frequency_available" &&
+       { [ ! -e "$sensor/buffer/enable" ] || [ "$(cat "$sensor/buffer/enable")" = 0 ]; }; then
+        echo "$rate" >"$sensor/sampling_frequency" || log 'Keeping default IMU rate.'
+    fi
+done
 log 'Launching Denial.'
 kill "$monitor" 2>/dev/null || :
 for m in dev sys proc run; do

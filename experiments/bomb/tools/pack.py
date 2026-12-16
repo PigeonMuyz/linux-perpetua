@@ -13,7 +13,7 @@ def digest(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream,'sha256').hexdigest()
 
-def ramdisk(root, ufs=False, reboot=False, state=False, wifi=False, profile=False, replay=False):
+def ramdisk(root, ufs=False, reboot=False, state=False, wifi=False, profile=False, replay=False, migrate=False):
     records=[]
     def add(name,mode,data=b'',rdev=(0,0)):
         label=name.encode()+b'\0'
@@ -31,6 +31,17 @@ def ramdisk(root, ufs=False, reboot=False, state=False, wifi=False, profile=Fals
     if ufs:
         for name in ('ufs-status','ufs-cpu','ufs-gpu','ufs-wireless-status'):
             add(name,0o100644 if name.endswith('.service') else 0o100700,(p/'initramfs'/name).read_bytes())
+        for name in ('camera-status', 'sensors-status.sh'):
+            add(name,0o100700,(p/'tools'/name).read_bytes())
+        if migrate:
+            add('ufs-migrate',0o100700,(p/'initramfs/ufs-migrate').read_bytes())
+            add('data-tools',stat.S_IFDIR|0o700)
+            for name in ('loader','rsync','libacl.so.1','libidn2.so.0','liblz4.so.1','libpopt.so.0',
+                         'libunistring.so.5','libxxhash.so.0','libz.so.1','libzstd.so.1'):
+                blob=(build/'data-tools'/name).read_bytes()
+                if blob[:4]!=b'\x7fELF' or blob[18:20]!=b'\xb7\0':
+                    raise ValueError('expected ARM64 tool: '+name)
+                add('data-tools/'+name,0o100700,blob)
         if replay:
             add('replay-carrier-journal',0o100400)
         if profile:
@@ -100,7 +111,10 @@ def main():
     parser.add_argument('--render-profile',action='store_true')
     parser.add_argument('--replay-carrier-journal',action='store_true',
                         help='maintenance boot for the previously checked bomb ext4 carrier only')
+    parser.add_argument('--migrate-store',action='store_true')
     args=parser.parse_args()
+    if args.migrate_store and not (args.state_image and args.ufs_recovery):
+        parser.error('store migration requires persistent recovery')
     if args.replay_carrier_journal and not (args.state_image and args.ufs_recovery):
         parser.error('journal maintenance requires the UFS state recovery image')
     ufs=args.ufs_recovery or args.ufs_boot_test
@@ -118,7 +132,7 @@ def main():
         raise ValueError('LK load address 0x40080000 requires a relocatable kernel')
     if args.wifi and not {b'CONFIG_CFG80211=y',b'CONFIG_MODULES=y'}.issubset(config):
         raise ValueError('Wi-Fi requires built-in cfg80211 and module support')
-    rd=ramdisk(root,ufs,args.signed_reboot,args.state_image,args.wifi,args.render_profile,args.replay_carrier_journal)
+    rd=ramdisk(root,ufs,args.signed_reboot,args.state_image,args.wifi,args.render_profile,args.replay_carrier_journal,args.migrate_store)
     dt=(build/'mt6873-xiaomi-bomb.dtb').read_bytes()
     if struct.unpack_from('>II',dt)!=(0xd00dfeed,len(dt)) or b'xiaomi,bomb\0' not in dt:
         raise ValueError('dtb')

@@ -1,0 +1,725 @@
+{
+  "factory": {
+    "blocks": {
+      "/cam1@1a030000": {
+        "irq": [
+          0,
+          319,
+          4
+        ],
+        "mmio": "0x1a030000",
+        "size": "0x8000"
+      },
+      "/cam2@1a050000": {
+        "irq": [
+          0,
+          320,
+          4
+        ],
+        "mmio": "0x1a050000",
+        "size": "0x8000"
+      },
+      "/cam3@1a070000": {
+        "irq": [
+          0,
+          321,
+          4
+        ],
+        "mmio": "0x1a070000",
+        "size": "0x8000"
+      },
+      "/camsv1@1a090000": {
+        "irq": [
+          0,
+          324,
+          4
+        ],
+        "mmio": "0x1a090000",
+        "size": "0x1000"
+      },
+      "/camsv2@1a091000": {
+        "irq": [
+          0,
+          325,
+          4
+        ],
+        "mmio": "0x1a091000",
+        "size": "0x1000"
+      },
+      "/camsv3@1a092000": {
+        "irq": [
+          0,
+          326,
+          4
+        ],
+        "mmio": "0x1a092000",
+        "size": "0x1000"
+      },
+      "/camsv4@1a093000": {
+        "irq": [
+          0,
+          327,
+          4
+        ],
+        "mmio": "0x1a093000",
+        "size": "0x1000"
+      },
+      "/camsv5@1a094000": {
+        "irq": [
+          0,
+          328,
+          4
+        ],
+        "mmio": "0x1a094000",
+        "size": "0x1000"
+      },
+      "/camsv6@1a095000": {
+        "irq": [
+          0,
+          329,
+          4
+        ],
+        "mmio": "0x1a095000",
+        "size": "0x1000"
+      },
+      "/camsv7@1a096000": {
+        "irq": [
+          0,
+          333,
+          4
+        ],
+        "mmio": "0x1a096000",
+        "size": "0x1000"
+      },
+      "/camsv8@1a097000": {
+        "irq": [
+          0,
+          334,
+          4
+        ],
+        "mmio": "0x1a097000",
+        "size": "0x1000"
+      },
+      "/camsys@1a000000": {
+        "irq": [],
+        "mmio": "0x1a000000",
+        "size": "0x10000"
+      },
+      "/camsys_rawa@1a04f000": {
+        "irq": [],
+        "mmio": "0x1a04f000",
+        "size": "0x1000"
+      },
+      "/camsys_rawb@1a06f000": {
+        "irq": [],
+        "mmio": "0x1a06f000",
+        "size": "0x1000"
+      },
+      "/camsys_rawc@1a08f000": {
+        "irq": [],
+        "mmio": "0x1a08f000",
+        "size": "0x1000"
+      },
+      "/seninf1@1a004000": {
+        "irq": [],
+        "mmio": "0x1a004000",
+        "size": "0x1000"
+      },
+      "/seninf2@1a005000": {
+        "irq": [],
+        "mmio": "0x1a005000",
+        "size": "0x1000"
+      },
+      "/seninf3@1a006000": {
+        "irq": [],
+        "mmio": "0x1a006000",
+        "size": "0x1000"
+      },
+      "/seninf4@1a007000": {
+        "irq": [],
+        "mmio": "0x1a007000",
+        "size": "0x1000"
+      },
+      "/seninf5@1a008000": {
+        "irq": [],
+        "mmio": "0x1a008000",
+        "size": "0x1000"
+      },
+      "/seninf6@1a009000": {
+        "irq": [],
+        "mmio": "0x1a009000",
+        "size": "0x1000"
+      },
+      "/seninf7@1a00a000": {
+        "irq": [],
+        "mmio": "0x1a00a000",
+        "size": "0x1000"
+      },
+      "/seninf8@1a00b000": {
+        "irq": [],
+        "mmio": "0x1a00b000",
+        "size": "0x1000"
+      },
+      "/seninf_top@1a004000": {
+        "irq": [],
+        "mmio": "0x1a004000",
+        "size": "0x1000"
+      }
+    },
+    "buses": {
+      "2": {
+        "clocks": {
+          "dma": [
+            "/infracfg_ao@10001000",
+            129
+          ],
+          "main": [
+            "/imp_iic_wrap_ws@11d23000",
+            2
+          ]
+        },
+        "dma": "0x10217180",
+        "hz": 400000,
+        "irq": [
+          0,
+          114,
+          4
+        ],
+        "mmio": "0x11d21000",
+        "path": "/i2c2@11d21000",
+        "scl": 141,
+        "sda": 142
+      },
+      "4": {
+        "clocks": {
+          "dma": [
+            "/infracfg_ao@10001000",
+            129
+          ],
+          "main": [
+            "/imp_iic_wrap_ws@11d23000",
+            3
+          ]
+        },
+        "dma": "0x10217380",
+        "hz": 400000,
+        "irq": [
+          0,
+          116,
+          4
+        ],
+        "mmio": "0x11d22000",
+        "path": "/i2c4@11d22000",
+        "scl": 139,
+        "sda": 140
+      },
+      "7": {
+        "clocks": {
+          "dma": [
+            "/infracfg_ao@10001000",
+            129
+          ],
+          "main": [
+            "/imp_iic_wrap_s@11d03000",
+            1
+          ]
+        },
+        "dma": "0x10217600",
+        "hz": 400000,
+        "irq": [
+          0,
+          119,
+          4
+        ],
+        "mmio": "0x11d00000",
+        "path": "/i2c7@11d00000",
+        "scl": 124,
+        "sda": 125
+      },
+      "8": {
+        "clocks": {
+          "dma": [
+            "/infracfg_ao@10001000",
+            129
+          ],
+          "main": [
+            "/imp_iic_wrap_s@11d03000",
+            2
+          ]
+        },
+        "dma": "0x10217780",
+        "hz": 400000,
+        "irq": [
+          0,
+          120,
+          4
+        ],
+        "mmio": "0x11d01000",
+        "path": "/i2c8@11d01000",
+        "scl": 122,
+        "sda": 123
+      }
+    },
+    "clients": {
+      "camera_eeprom0": {
+        "legacy_client": "2-0050",
+        "path": "/i2c2@11d21000/camera_eeprom0@50"
+      },
+      "camera_eeprom1": {
+        "legacy_client": "4-0051",
+        "path": "/i2c4@11d22000/camera_eeprom1@51"
+      },
+      "camera_eeprom2": {
+        "legacy_client": "8-0052",
+        "path": "/i2c8@11d01000/camera_eeprom2@52"
+      },
+      "camera_eeprom3": {
+        "legacy_client": "8-0053",
+        "path": "/i2c8@11d01000/camera_eeprom3@53"
+      },
+      "camera_eeprom4": {
+        "legacy_client": "4-0054",
+        "path": "/i2c4@11d22000/camera_eeprom4@54"
+      },
+      "camera_main": {
+        "legacy_client": "2-005a",
+        "path": "/i2c2@11d21000/camera_main@5a"
+      },
+      "camera_main_af": {
+        "legacy_client": "2-0018",
+        "path": "/i2c2@11d21000/camera_main_af@18"
+      },
+      "camera_main_three": {
+        "legacy_client": "4-005a",
+        "path": "/i2c4@11d22000/camera_main_three@5a"
+      },
+      "camera_main_two": {
+        "legacy_client": "8-0040",
+        "path": "/i2c8@11d01000/camera_main_two@40"
+      },
+      "camera_main_two_af": {
+        "legacy_client": "8-001e",
+        "path": "/i2c8@11d01000/camera_main_two_af@1e"
+      },
+      "camera_sub": {
+        "legacy_client": "4-0020",
+        "path": "/i2c4@11d22000/camera_sub@20"
+      },
+      "camera_sub_two": {
+        "legacy_client": "8-006e",
+        "path": "/i2c8@11d01000/camera_sub_two@6e"
+      },
+      "camera_sub_two_af": {
+        "legacy_client": "8-0018",
+        "path": "/i2c8@11d01000/camera_sub_two_af@18"
+      },
+      "onsemi,ldo": {
+        "legacy_client": "7-0035",
+        "path": "/i2c7@11d00000/onsemi,ldo@35"
+      }
+    },
+    "fan53870": {
+      "af": "fan53870-l7",
+      "default_high_gpio": 20,
+      "default_pinctrl": "/pinctrl/reset_active@gpio134",
+      "init_uv": {
+        "fan53870-l1": 1150000,
+        "fan53870-l2": 1200000,
+        "fan53870-l3": 2800000,
+        "fan53870-l4": 2800000,
+        "fan53870-l5": 2800000,
+        "fan53870-l6": 2800000,
+        "fan53870-l7": 2800000
+      },
+      "ois": "fan53870-l6"
+    },
+    "mipi_sel_gpio": 146,
+    "seninf_clocks": {
+      "CAMSYS_SENINF_CGPDN": [
+        "/camsys@1a000000",
+        6
+      ],
+      "SCP_SYS_CAM": [
+        "/scpsys@10001000",
+        20
+      ],
+      "SCP_SYS_MDP": [
+        "/scpsys@10001000",
+        16
+      ],
+      "TOP_CLK26M": [
+        "/clocks/clk26m"
+      ],
+      "TOP_F26M_CK_D2": [
+        "/topckgen@10000000",
+        140
+      ],
+      "TOP_MUX_CAMTG": [
+        "/topckgen@10000000",
+        23
+      ],
+      "TOP_MUX_CAMTG2": [
+        "/topckgen@10000000",
+        24
+      ],
+      "TOP_MUX_CAMTG3": [
+        "/topckgen@10000000",
+        25
+      ],
+      "TOP_MUX_CAMTG4": [
+        "/topckgen@10000000",
+        26
+      ],
+      "TOP_MUX_CAMTG5": [
+        "/topckgen@10000000",
+        27
+      ],
+      "TOP_MUX_CAMTG6": [
+        "/topckgen@10000000",
+        28
+      ],
+      "TOP_MUX_SENINF": [
+        "/topckgen@10000000",
+        46
+      ],
+      "TOP_MUX_SENINF1": [
+        "/topckgen@10000000",
+        47
+      ],
+      "TOP_MUX_SENINF2": [
+        "/topckgen@10000000",
+        48
+      ],
+      "TOP_MUX_SENINF3": [
+        "/topckgen@10000000",
+        49
+      ],
+      "TOP_UNIVPLL_D6_D8": [
+        "/topckgen@10000000",
+        101
+      ],
+      "TOP_UNIVP_192M_D16": [
+        "/topckgen@10000000",
+        145
+      ],
+      "TOP_UNIVP_192M_D32": [
+        "/topckgen@10000000",
+        146
+      ],
+      "TOP_UNIVP_192M_D4": [
+        "/topckgen@10000000",
+        143
+      ],
+      "TOP_UNIVP_192M_D8": [
+        "/topckgen@10000000",
+        144
+      ]
+    },
+    "slots": [
+      {
+        "af": "camera_main_af",
+        "avdd": "fan53870-l3",
+        "candidates": [
+          "ov48bsunny_mipi_raw",
+          "ov48bofilm_mipi_raw"
+        ],
+        "client": "camera_main",
+        "dovdd": "vcamio",
+        "dvdd": "fan53870-l1",
+        "eeprom": "camera_eeprom0",
+        "factory_list": [
+          "ov48bsunny_mipi_raw",
+          "ov48bofilm_mipi_raw",
+          "s5kgw1ofilm_mipi_raw"
+        ],
+        "mclk_pin": 149,
+        "pnd": 165,
+        "rst": 143,
+        "slot": 0
+      },
+      {
+        "af": null,
+        "avdd": "fan53870-l5",
+        "candidates": [
+          "s5k3t2sunny_mipi_raw",
+          "s5k3t2ofilm_mipi_raw"
+        ],
+        "client": "camera_sub",
+        "dovdd": "vcamio",
+        "dvdd": "fan53870-l2",
+        "eeprom": "camera_eeprom1",
+        "factory_list": [
+          "s5k3t2sunny_mipi_raw",
+          "s5k3t2ofilm_mipi_raw",
+          "ov16a1qsunny_mipi_raw",
+          "ov16a1qofilm_mipi_raw"
+        ],
+        "mclk_pin": 150,
+        "pnd": 144,
+        "rst": 144,
+        "slot": 1
+      },
+      {
+        "af": "camera_main_two_af",
+        "avdd": "fan53870-l4",
+        "candidates": [
+          "hi847sunny_mipi_raw",
+          "hi847ofilm_mipi_raw"
+        ],
+        "client": "camera_main_two",
+        "dovdd": "vcamio",
+        "dvdd": "gpio147",
+        "eeprom": "camera_eeprom2",
+        "factory_list": [
+          "gc02m1b_mipi_raw",
+          "hi847sunny_mipi_raw",
+          "hi847ofilm_mipi_raw"
+        ],
+        "mclk_pin": 137,
+        "pnd": 145,
+        "rst": 145,
+        "slot": 2
+      },
+      {
+        "af": "camera_sub_two_af",
+        "avdd": "fan53870-l5",
+        "candidates": [
+          "gc5035sunny_mipi_raw",
+          "gc5035ofilm_mipi_raw"
+        ],
+        "client": "camera_sub_two",
+        "dovdd": "vcamio",
+        "dvdd": "gpio133",
+        "eeprom": "camera_eeprom3",
+        "factory_list": [
+          "gc5035sunny_mipi_raw",
+          "gc5035ofilm_mipi_raw"
+        ],
+        "mclk_pin": 136,
+        "pnd": 130,
+        "rst": 130,
+        "slot": 3
+      },
+      {
+        "af": null,
+        "avdd": "fan53870-l4",
+        "candidates": [
+          "s5k4h7sunny_mipi_raw",
+          "s5k4h7ofilm_mipi_raw"
+        ],
+        "client": "camera_main_three",
+        "dovdd": "vcamio",
+        "dvdd": "gpio148",
+        "eeprom": "camera_eeprom4",
+        "factory_list": [
+          "s5k4h7sunny_mipi_raw",
+          "s5k4h7ofilm_mipi_raw"
+        ],
+        "mclk_pin": 151,
+        "pnd": 131,
+        "rst": 131,
+        "slot": 4
+      }
+    ]
+  },
+  "factory_sha256": {
+    "private/inputs/reference-dtb.img": "57d03c8572861b34b27bd8d835a19bf822895d86d223b7d5eaa1da4eabcfc11d",
+    "private/reference-dtbo.img": "5eb0f4669223fe2150372468c9b4c4505a4bca0c1d253d86617b6d27837a9d8d"
+  },
+  "micode": {
+    "profiles": {
+      "gc5035ofilm_mipi_raw": {
+        "addr7": [
+          "0x37"
+        ],
+        "chip_id_registers": [
+          "0xf0",
+          "0xf1"
+        ],
+        "dvdd_sequence_token": "Vol_1200",
+        "lanes_or_trios": 2,
+        "mclk_mhz": 24,
+        "phy": "MIPI_OPHY_NCSI2",
+        "raw_chip_id": "0x5035",
+        "write_id": [
+          "0x6e"
+        ]
+      },
+      "gc5035sunny_mipi_raw": {
+        "addr7": [
+          "0x37"
+        ],
+        "chip_id_registers": [
+          "0xf0",
+          "0xf1"
+        ],
+        "dvdd_sequence_token": "Vol_1200",
+        "lanes_or_trios": 2,
+        "mclk_mhz": 24,
+        "phy": "MIPI_OPHY_NCSI2",
+        "raw_chip_id": "0x5035",
+        "write_id": [
+          "0x6e"
+        ]
+      },
+      "hi847ofilm_mipi_raw": {
+        "addr7": [
+          "0x20"
+        ],
+        "chip_id_registers": [
+          "0x0716",
+          "0x0717"
+        ],
+        "dvdd_sequence_token": "Vol_1200",
+        "lanes_or_trios": 2,
+        "mclk_mhz": 24,
+        "phy": "MIPI_OPHY_NCSI2",
+        "raw_chip_id": "0x0847",
+        "write_id": [
+          "0x40"
+        ]
+      },
+      "hi847sunny_mipi_raw": {
+        "addr7": [
+          "0x20"
+        ],
+        "chip_id_registers": [
+          "0x0716",
+          "0x0717"
+        ],
+        "dvdd_sequence_token": "Vol_1200",
+        "lanes_or_trios": 2,
+        "mclk_mhz": 24,
+        "phy": "MIPI_OPHY_NCSI2",
+        "raw_chip_id": "0x0847",
+        "write_id": [
+          "0x40"
+        ]
+      },
+      "ov48bofilm_mipi_raw": {
+        "addr7": [
+          "0x36"
+        ],
+        "chip_id_registers": [
+          "0x300b",
+          "0x300c"
+        ],
+        "dvdd_sequence_token": "Vol_1200",
+        "lanes_or_trios": 3,
+        "mclk_mhz": 24,
+        "phy": "MIPI_CPHY",
+        "raw_chip_id": "0x4842",
+        "write_id": [
+          "0x6c"
+        ]
+      },
+      "ov48bsunny_mipi_raw": {
+        "addr7": [
+          "0x36"
+        ],
+        "chip_id_registers": [
+          "0x300b",
+          "0x300c"
+        ],
+        "dvdd_sequence_token": "Vol_1200",
+        "lanes_or_trios": 3,
+        "mclk_mhz": 24,
+        "phy": "MIPI_CPHY",
+        "raw_chip_id": "0x4842",
+        "write_id": [
+          "0x6c"
+        ]
+      },
+      "s5k3t2ofilm_mipi_raw": {
+        "addr7": [
+          "0x10"
+        ],
+        "chip_id_registers": [
+          "0x0000",
+          "0x0001"
+        ],
+        "dvdd_sequence_token": "Vol_1100",
+        "lanes_or_trios": 4,
+        "mclk_mhz": 24,
+        "phy": "MIPI_OPHY_NCSI2",
+        "raw_chip_id": "0x3142",
+        "write_id": [
+          "0x20"
+        ]
+      },
+      "s5k3t2sunny_mipi_raw": {
+        "addr7": [
+          "0x10",
+          "0x56"
+        ],
+        "chip_id_registers": [
+          "0x0000",
+          "0x0001"
+        ],
+        "dvdd_sequence_token": "Vol_1100",
+        "lanes_or_trios": 4,
+        "mclk_mhz": 24,
+        "phy": "MIPI_OPHY_NCSI2",
+        "raw_chip_id": "0x3142",
+        "write_id": [
+          "0x20",
+          "0xac"
+        ]
+      },
+      "s5k4h7ofilm_mipi_raw": {
+        "addr7": [
+          "0x2d"
+        ],
+        "chip_id_registers": [
+          "0x0000",
+          "0x0001"
+        ],
+        "dvdd_sequence_token": "Vol_1200",
+        "lanes_or_trios": 4,
+        "mclk_mhz": 24,
+        "phy": "MIPI_OPHY_NCSI2",
+        "raw_chip_id": "0x487b",
+        "write_id": [
+          "0x5a"
+        ]
+      },
+      "s5k4h7sunny_mipi_raw": {
+        "addr7": [
+          "0x2d"
+        ],
+        "chip_id_registers": [
+          "0x0000",
+          "0x0001"
+        ],
+        "dvdd_sequence_token": "Vol_1200",
+        "lanes_or_trios": 4,
+        "mclk_mhz": 24,
+        "phy": "MIPI_OPHY_NCSI2",
+        "raw_chip_id": "0x487b",
+        "write_id": [
+          "0x5a"
+        ]
+      }
+    },
+    "revision": "9be022c0db171ac622e528752410d613c0e4e64d",
+    "sha256": {
+      "arch/arm64/configs/bomb_user_defconfig": "15ef08729d050ede30a57dfcde7d91bbfc06828e3070db9a5af096439b177bae",
+      "drivers/misc/mediatek/imgsensor/inc/kd_imgsensor.h": "43473b26f92a175ff4f3498e1f6235f8ea678f8a85f8d4f7667a695368a5ca1e",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/gc5035ofilm_mipi_raw/gc5035ofilm_mipi_Sensor.c": "8e7333b218433fe543040fe36826e8e008cfce8e5941297ef7d75f6837a80efe",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/gc5035sunny_mipi_raw/gc5035sunny_mipi_Sensor.c": "15cb208383423c449efca3b940d8d143bd1df917c17a5ce641535866183e8b4a",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/hi847ofilm_mipi_raw/hi847ofilmmipiraw_Sensor.c": "c8cde3781bc5a5a4ac6c08f095020ef83325908e77d9fdb4ebe016da024d5e15",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/hi847sunny_mipi_raw/hi847sunnymipiraw_Sensor.c": "0ce18274761e4038669e8210d6ef5b4b14643fba2ad20afb2e7bfd370ef35c77",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/imgsensor_i2c.c": "e349d1f525591c14069c282eb15cfbef8d7931cc7db6649d029e0e46137e61a2",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/ov48bofilm_mipi_raw/ov48bofilmmipiraw_Sensor.c": "6e19d59630fe99b5c31ed711689aadb185110c97516585549a1b660182583e81",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/ov48bsunny_mipi_raw/ov48bsunnymipiraw_Sensor.c": "b13e59d1c44ddc8f9bb5b90b270e8391cd5cb40ff0e5ec460e4a839a94a5d18c",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/s5k3t2ofilm_mipi_raw/Makefile": "d1df94a205c7b5967682dcae6fe959a4dc64aeda6a33cb4a0dc715166b0ffd21",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/s5k3t2ofilm_mipi_raw/s5k3t2ofilmmipiraw_Sensor_bomb.c": "2b039eea4c94416cba12f3ff97e4e6054f82beb1f2b7ce8ebeb2a8e326864c64",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/s5k3t2sunny_mipi_raw/Makefile": "64cd568a7b39ce9791a0b11bf3384a346338dc1418f519630c2f594c600f3c8e",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/s5k3t2sunny_mipi_raw/s5k3t2sunnymipiraw_Sensor_bomb.c": "dcafa356059b21e2e62ea0682c36198dab3a50586ef6a68853b1b82fbf234172",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/s5k4h7ofilm_mipi_raw/s5k4h7ofilmmipiraw_Sensor.c": "f678055c1fd8c48f0aa236594d813e3d30a66ae8e76cf80485bc8135affbaf67",
+      "drivers/misc/mediatek/imgsensor/src/common/v1_1/s5k4h7sunny_mipi_raw/s5k4h7sunnymipiraw_Sensor.c": "cc735e4bbe7379ed7b1485564ec6f2c389d973576519c3451da2a5d0f0ac583a",
+      "drivers/misc/mediatek/imgsensor/src/mt6873/camera_hw/imgsensor_cfg_table.c": "c11398923c44e88f8f5c330192298ffd69a0b7ce07f14c0f73ff563498734fd9",
+      "drivers/misc/mediatek/imgsensor/src/mt6873/camera_hw/imgsensor_platform.h": "c09836a2a756d094b73161015cec2f410405b6060e9b8c2e6d886daa5e27c874"
+    }
+  }
+}

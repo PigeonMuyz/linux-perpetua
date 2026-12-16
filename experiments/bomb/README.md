@@ -24,6 +24,9 @@ below before considering any experiments.
 | State and network | Two starts via recovery with a separate ext4-backed upper layer. The second boot read the first marker. Both reached the session socket and returned to Fastboot via signed requests. Read-only e2fsck and a separate libext2fs inspection found a clean state image with two mounts and changes under upper/etc and upper/var. USB Ethernet appeared on both ends. Internet access was not tested. |
 | CPU and GPU | All eight cores scheduled work. Both MCUPM frequency domains changed their measured clocks under schedutil. Panfrost completed jobs for the Impeller GLES session. GPU clock scaling is unverified. |
 | Internal Wi-Fi | MT6635 powered on with local calibration. NetworkManager listed 2.4 and 5 GHz networks, associated on wlan0, obtained IPv4 and showed increasing RX and TX packet counts. |
+| Native storage | On the 256 GB test handset the entire 243,697,418,240 byte userdata partition now backs the writable overlay directly. The root reports 235,991,904 KiB total. The former fixed-size disk was removed after verifying the migrated settings. |
+| Motion and magnetic sensors | LSM6DSO family and AK09918 identities and three-axis samples verified. Phonewave detected acceleration, angular rate, orientation and compass. See [sensor notes](docs/sensors.md). Compass accuracy and calibration remain open. |
+| Cameras | V4L2 and the media controller core load. There is no capture node. See the [board resource audit](docs/camera-bomb.md). |
 | Open | Sustained thermal management, suspend, charging, long-term reliability and power consumption. Modem, Bluetooth, audio, cameras and biometrics are unverified. The original USB-only configuration deliberately disables UFS and the inherited charger node, drops atom's battery profile and omits the Droidloom Android images. |
 
 ## Design
@@ -155,24 +158,60 @@ The eighth test exposes USB Ethernet alongside ACM. A DHCP client on usb0
 expects the computer to provide a network. The Mac detected the Ethernet
 interface. This alone does not provide Internet access.
 
-The optional state mode expects a preallocated 8 GiB ext4 file labeled
-`BOMB_STATE` at `denial-bomb/state.ext4` on the same ext4 carrier as
-`denial-bomb/system.squashfs`. The root-owned directory is 0700 and the
-state file is 0600. The system image is hashed in RAM on every boot.
-Only after validation can the carrier be reopened read-write. The state
-filesystem holds the OverlayFS upper and work directories. It has no
-encryption or authentication. This development mode does not isolate Android
-data from a privileged Linux process. Do not use it for sensitive data.
-The exitrd handles the final reboot after systemd shutdown. A dirty outer
-journal selects a volatile rescue session. User settings stay on disk,
-but changes during rescue do not persist. Check the filesystem in OrangeFox
-before resuming normal use. A separate maintenance image on the test unit
-used `--replay-carrier-journal` for a known interrupted shutdown. It requires
-the exact tested feature set, no recorded errors, the correct geometry,
-a verified system and the existing state file. Even a read-only ext4 mount
-with replay enabled can write committed journal entries. The maintenance
-image verified that recovery finished before enabling persistent state.
-This option is off in the regular image.
+The optional persistent mode supports two pre-existing layouts under
+`denial-bomb/` on the ext4 userdata volume. Both use a root-owned 0700
+directory and a `system.squashfs` verified against the initramfs digest.
+The legacy layout stores the upper layer on an 8 GiB ext4 image labelled
+`BOMB_STATE`. The new layout places the OverlayFS upper and work directories
+directly in `store/` on the dedicated `DENIAL_DATA` volume. It verifies a
+root-owned layout marker and rejects symlinks and malformed stores. An
+existing store takes priority over the legacy image. The exitrd avoids
+detaching an unrelated loop1 when using the native layout.
+
+On the test handset, the system and legacy disk were exported and verified
+before rebuilding userdata. This erased the old Android files. No formatting
+operation exists in the boot image. The temporary `--migrate-store` build
+uses a read-only legacy mount and copies the upper layer to a staging
+directory with numeric ownership, hard links, ACLs, xattrs and special files
+preserved. A second checksum and metadata comparison must be empty before
+the staging directory can be renamed. A fresh work directory avoids carrying
+stale OverlayFS bookkeeping forward. The old disk was retained until the new
+session and user settings were checked. The maintenance build requires the
+ARM64 musl loader, rsync and libraries listed in tools/pack.py under
+build/data-tools. Normal images exclude these tools. The migration routine
+only handles the specific tested store and layout. It is not an installer.
+
+The native volume is unencrypted. Do not store sensitive data on this
+development handset. The signed USB reboot channel does not provide shell
+access. Local SSH provisioning, private keys, data, profiles, browser binaries
+and calibration files are excluded from the experiment sources.
+
+Dirty volumes normally start a volatile rescue session. On the known
+dedicated geometry, the kernel may replay a pending ext4 journal if this is
+the only difference from the expected incompatibility flags and no errors
+were recorded. A legacy encrypted carrier needs the separate maintenance
+flag `--replay-carrier-journal`. A read-only mount with replay enabled can
+write committed journal entries. Boot checks the state store again and
+verifies a clean journal before making the volume writable.
+
+## Sensor and storage checks
+
+The v25 image retained the original screen timing and used a corrected IMU
+mounting matrix. The v26 kernel additionally enables the Landlock LSM for
+libalpm downloads. Rebuild the external Wi-Fi modules with the same kernel
+configuration. On the v26 handset, a normal account verified ABI 10 and
+write denial in a restricted process with `python3 tools/test-landlock.py`.
+All seven package databases synchronized with the normal alpm sandbox.
+The display remains portrait locked following a launcher stall on rotation.
+The [bounded grid test](docs/launcher-grid.md) shows why an existing 4×2
+clock has no legal placement on a two-row page. A separate 4×1 landscape
+layout is saved. Rotation after the workaround still needs a handset test.
+
+The host comparison tool accepts `--orangefox-fdt FILE`
+when supplied an unmodified private recovery capture. It reports only
+aggregate results for that mode. On this handset the Pro DTB accepted the
+capture and all 19 release DTBs declined it. This is a one-direction test
+on the host, with no stock Android capture or other handsets.
 
 ## Vendor-kernel menu
 
@@ -289,7 +328,7 @@ On the host, use a new dedicated Ed25519 key pair under private/ and export
 only its PEM public key as build/reboot.pub. The paired wireless image uses
 `--ufs-recovery --signed-reboot --state-image --wifi`. Run
 `python3 tools/test-ufs.py --installed-wifi` before signing it. This check
-rejects profiling, driver debugging and journal maintenance flags. The macOS client
+rejects profiling, migration tools, driver debugging and legacy journal maintenance flags. The macOS client
 `python3 tools/reboot-fastboot.py` needs private/reboot.pem (0600), OpenSSL 3
 and fastboot. Close other serial readers first. It checks the USB product,
 signs the challenge and checks the Fastboot product after acknowledgment.

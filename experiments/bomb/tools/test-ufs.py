@@ -76,6 +76,11 @@ check(files['payload'][1] == f'{payload.stat().st_size} {digest}\n'.encode(), 'p
 print('PASS initramfs, BusyBox, init, length and SHA-256 of system image')
 for name in ('ufs-status','ufs-cpu','ufs-gpu','ufs-wireless-status'):
     check(files[name] == (0o100700, (root/'initramfs'/name).read_bytes()), name)
+for name in ('camera-status','sensors-status.sh'):
+    check(files[name] == (0o100700,(root/'tools'/name).read_bytes()),name)
+if 'ufs-migrate' in files:
+    check(files['ufs-migrate'] == (0o100700,(root/'initramfs/ufs-migrate').read_bytes()),'migration')
+    check('data-tools/rsync' in files and 'data-tools/loader' in files, 'copy tools')
 if 'wifi-modules' in files:
     check(b'board' in files['init'][1], 'board guard')
     for name in ('ufs-wifi','ufs-wifi.service'):
@@ -111,7 +116,7 @@ if 'bomb-shutdown' in files:
 if args.installed_wifi:
     for name in ('reboot.pub', 'bomb-shutdown', 'wifi-modules'):
         check(name in files, 'missing ' + name)
-    for name in ('replay-carrier-journal', 'render-profile', 'ufs-wifi-debug'):
+    for name in ('replay-carrier-journal', 'render-profile', 'ufs-wifi-debug', 'ufs-migrate', 'data-tools'):
         check(name not in files, 'unexpected maintenance feature ' + name)
     check(files['wifi-modules/kernel.release'][1] == (root/'build/wifi-modules/kernel.release').read_bytes(),
           'module release')

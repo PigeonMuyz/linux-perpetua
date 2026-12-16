@@ -1,0 +1,30 @@
+PASS 8 CPU types, MPIDRs and PSCI methods, 3 stock DVFS tables and 8 thermal maps
+PASS MT6873 BTIF, WMT and Wi-Fi MMIO ranges, IRQs, DMA constraints and pool references
+PASS five stock connectivity supply constraints and regulator references
+PASS 2 recognized layouts, 8 rejected layouts, synthetic input unchanged
+PASS malformed, oversized, wrong signature and stale request rejected
+PASS exactly one valid request accepted by test service
+PASS SPI2 and I2C1 stock MMIO, IRQ, infra gates and AP pinmux
+PASS LSM6DSO CS0 without hub, AK09918 at 0x0c, no SCP or SPI1
+CAMERA PASS 5 slots, 14 legacy clients, 24 camera blocks, 10 candidate modules
+CAMERA MiCode sources rechecked
+CAMERA PASS no factory camera controllers enabled in UFS DTB
+CAMERA Linux media audit: HI847 driver requires 19.2 MHz / 4 lanes, board 24 MHz / 2
+CAMERA no dedicated SENINF or CAMSV subdirectory in drivers/media/platform/mediatek
+CAMERA MEDIA_SUPPORT=y MEDIA_CONTROLLER=y VIDEO_DEV=y VIDEO_V4L2_I2C=y
+CAMERA VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=y VIDEO_HI847=n MTK_IOMMU=n
+CAMERA physical sensor IDs unknown, streaming untested
+./btif_drv.ko: OK
+./connadp.ko: OK
+./wlan_drv_gen4m_6873.ko: OK
+./wmt_chrdev_wifi.ko: OK
+./wmt_drv.ko: OK
+kernel.release: OK
+PASS v2 header, component layout, reference tables and legacy ID
+PASS ARM64 kernel, load ranges and embedded DTB
+PASS initramfs, BusyBox, init, length and SHA-256 of system image
+PASS Wi-Fi DT, five local modules and loader without firmware or calibration
+PASS signed bootloader restart service and public key only
+PASS persistent overlay and ARM64 exitrd
+PASS normal paired Wi-Fi image without journal maintenance or profiling
+PASS extracted IKCONFIG matches the current build

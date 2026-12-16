@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# One-shot maintenance image only. The legacy filesystem is never writable.
+set -eu
+umask 077
+dir=/run/bomb/media/denial-bomb
+src=/run/bomb/legacy
+dst=$dir/store.new
+for path in "$src" "$dst" "$dir/store"; do
+    [ ! -e "$path" ] && [ ! -L "$path" ] || exit 1
+done
+mkdir -m 0700 "$src"
+losetup -r /dev/loop1 "$dir/state.ext4"
+trap 'if grep -q " $src " /proc/mounts; then umount "$src"; fi; losetup -d /dev/loop1; rmdir "$src"' EXIT
+[ "$(blockdev --getro /dev/loop1)" = 1 ]
+mount -t ext4 -o ro,noload,nosuid,nodev,noexec /dev/loop1 "$src"
+[ -d "$src/upper" ] && [ ! -L "$src/upper" ] || exit 1
+[ -f "$src/boot-tested" ] && [ ! -L "$src/boot-tested" ] || exit 1
+[ "$(cat "$src/boot-tested")" = bomb-state-v1 ]
+mkdir -m 0700 "$dst"
+copy_upper() {
+    /data-tools/loader --library-path /data-tools /data-tools/rsync \
+        -aHAXS --numeric-ids --one-file-system --modify-window=-1 "$@" "$src/upper" "$dst/"
+}
+copy_upper >/run/bomb/copy.log 2>&1
+sync
+copy_upper --checksum --dry-run --delete --itemize-changes >/run/bomb/check.log 2>&1
+[ ! -s /run/bomb/check.log ]
+count=$(find "$dst/upper/home" -maxdepth 6 -type f -path '*/.config/denial/settings.json' -size +0c | wc -l)
+[ "$count" -gt 0 ]
+mkdir -m 0700 "$dst/work"
+printf '%s\n' bomb-state-v1 >"$dst/boot-tested"
+printf '%s\n' bomb-store-v2 >"$dst/layout"
+sync
+mv "$dst" "$dir/store"
+sync

@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read only class/driver metadata. Do not open video, media, subdev or I2C nodes.
+# An optional root directory is accepted for offline fixture tests.
+sys=${1:-/sys}
+v4l2=0
+mc=0
+video=0
+subdev=0
+media=0
+processing=0
+[ ! -d "$sys/class/video4linux" ] || v4l2=1
+[ ! -d "$sys/bus/media" ] || mc=1
+for d in "$sys"/bus/media/devices/media[0-9]*; do
+    [ ! -d "$d" ] || media=$((media + 1))
+done
+for d in "$sys"/class/video4linux/v4l-subdev[0-9]*; do
+    [ ! -d "$d" ] || subdev=$((subdev + 1))
+done
+for d in "$sys"/class/video4linux/video[0-9]*; do
+    [ -d "$d" ] || continue
+    video=$((video + 1))
+    # OrangeFox exposes four processing nodes. Their presence cannot prove capture.
+    if [ -r "$d/name" ] && IFS= read -r name <"$d/name"; then
+        case "$name" in
+            dpe-vid|mtk-vcodec-dec|mtk-vcodec-enc|mtk-jpeg-enc)
+                processing=$((processing + 1)) ;;
+        esac
+    fi
+done
+printf 'CAMERA v4l2_class=%d media_bus=%d media_nodes=%d subdev_nodes=%d video_nodes=%d known_processing=%d capture=untested\n' \
+    "$v4l2" "$mc" "$media" "$subdev" "$video" "$processing"
+
+# Use controller MMIO rather than dynamically assigned Linux adapter numbers.
+state() {
+    for d in "$@"; do
+        [ ! -L "$d/driver" ] || { printf 'bound'; return; }
+    done
+    for d in "$@"; do
+        [ ! -d "$d" ] || { printf 'unbound'; return; }
+    done
+    printf 'absent'
+}
+p=$sys/bus/platform/devices
+printf 'CAMERA i2c2=%s i2c4=%s i2c7=%s i2c8=%s seninf_top=%s camsys=%s\n' \
+    "$(state "$p"/11d21000.i2c*)" "$(state "$p"/11d22000.i2c*)" \
+    "$(state "$p"/11d00000.i2c*)" "$(state "$p"/11d01000.i2c*)" \
+    "$(state "$p"/1a004000.seninf*)" "$(state "$p"/1a000000.cam*)"

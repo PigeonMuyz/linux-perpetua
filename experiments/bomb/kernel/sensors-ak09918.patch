@@ -1,0 +1,41 @@
+--- a/drivers/iio/magnetometer/ak8975.c
++++ b/drivers/iio/magnetometer/ak8975.c
+@@ -523,9 +523,11 @@
+ 			return 0;
+ 		break;
+ 	case AK09918:
+-		if (wia_val[1] == AK09918_DEVICE_ID)
+-			return 0;
+-		break;
++		if (wia_val[1] != AK09918_DEVICE_ID)
++			return dev_err_probe(&client->dev, -ENODEV,
++					     "AK09918 ID mismatch 0x%02x\n", wia_val[1]);
++		dev_info(&client->dev, "AK09918 ID verified\n");
++		return 0;
+ 	}
+ 
+ 	dev_info(&client->dev, "Device ID %x is unknown.\n", wia_val[1]);
+@@ -606,6 +608,15 @@
+ {
+ 	struct i2c_client *client = data->client;
+ 	int ret;
++
++	/*
++	 * AK09918 has no fuse ROM mode or ASA registers. Use unity
++	 * compensation in ak09912_raw_to_gauss() for 0.15 uT/LSB.
++	 */
++	if (data->def->type == AK09918) {
++		memset(data->asa, 128, sizeof(data->asa));
++		goto setup_irq;
++	}
+ 
+ 	/* Write the fused rom access mode. */
+ 	ret = ak8975_set_mode(data, FUSE_ROM);
+@@ -635,6 +646,7 @@
+ 		return ret;
+ 	}
+ 
++setup_irq:
+ 	if (data->eoc_gpiod || client->irq > 0) {
+ 		ret = ak8975_setup_irq(data);
+ 		if (ret < 0) {

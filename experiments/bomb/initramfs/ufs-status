@@ -7,9 +7,43 @@ echo 'BOMB-DIAG/1 BEGIN'
 if [ -f /run/bomb/ufs-wifi-debug ]; then
     /bin/sh /run/bomb/ufs-wifi-debug &
 fi
+root_space() {
+    # POSIX df reports space available to ordinary users in column four.
+    df -kP / 2>/dev/null | awk '
+        NF == 6 && $6 == "/" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ {
+            printf "STATE root_kib=%s used_kib=%s free_kib=%s\n", $2, $3, $4
+            exit
+        }'
+}
+peripheral_status() {
+    # Allow only known aggregate fields onto USB, even if a helper changes.
+    if [ -f /run/bomb/camera-status ]; then
+        timeout -k 1 3 /bin/sh /run/bomb/camera-status 2>/dev/null |
+            grep -aEx \
+                -e 'CAMERA v4l2_class=[01] media_bus=[01] media_nodes=[0-9]{1,5} subdev_nodes=[0-9]{1,5} video_nodes=[0-9]{1,5} known_processing=[0-9]{1,5} capture=untested' \
+                -e 'CAMERA i2c2=(absent|bound|unbound) i2c4=(absent|bound|unbound) i2c7=(absent|bound|unbound) i2c8=(absent|bound|unbound) seninf_top=(absent|bound|unbound) camsys=(absent|bound|unbound)'
+    fi
+    if [ -f /run/bomb/sensors-status.sh ]; then
+        timeout -k 1 32 /bin/sh /run/bomb/sensors-status.sh 2>/dev/null |
+            grep -aEx \
+                -e 'SENSOR spi2=(bound|missing) i2c1=(bound|missing)' \
+                -e 'SENSOR (lsm6dso|ak09918) id=(verified|read-failed|mismatch|unconfirmed)' \
+                -e 'SENSOR (accel|gyro|magn) (xyz=(nonzero|all-zero)|sample=(buffer-active|unavailable))' \
+                -e 'SENSOR iio accel=[01] gyro=[01] magn=[01]' \
+                -e 'SENSOR steinerd (unavailable|Has(Accel|Gyro|Compass|Orientation|Light|Proximity)=[01])'
+    fi
+}
+sample_peripherals() {
+    # IIO one-shots can take seconds. Never overlap them or delay session checks.
+    if [ -z "$sample_pid" ] || ! kill -0 "$sample_pid" 2>/dev/null; then
+        peripheral_status &
+        sample_pid=$!
+    fi
+}
 info() {
     echo "SYSTEM $(uname -r) cpu=$(cat /sys/devices/system/cpu/online) state=$(systemctl is-system-running)"
     [ ! -f /run/bomb/state-status ] || cat /run/bomb/state-status
+    root_space
     echo "NET devices $(ls /sys/class/net | tr '\n' ' ')"
     echo "NET NetworkManager $(systemctl is-active NetworkManager) networkd $(systemctl is-active systemd-networkd)"
     echo "DRM $(ls /dev/dri | tr '\n' ' ')"
@@ -48,6 +82,8 @@ changed=0
 trap restore EXIT
 trap 'exit 0' INT TERM
 if [ -e /run/bomb/render-profile ] && [ -r "$prof" ] && [ "$(cat "$prof")" = 0 ] && echo 1 >"$prof"; then changed=1; fi
+sample_pid=
+sample_peripherals
 info
 /bin/sh /run/bomb/ufs-cpu start
 prior=unknown
@@ -80,7 +116,10 @@ for i in $(seq 1 80); do
         systemctl reset-failed denial.service
         systemctl --no-block start denial.service
     fi
-    if [ "$i" -eq 6 ] || [ "$i" -eq 18 ]; then info; fi
+    if [ $((i % 6)) -eq 0 ]; then
+        sample_peripherals
+        if [ "$i" -eq 6 ] || [ "$i" -eq 18 ]; then info; else root_space; fi
+    fi
     sleep 4
 done
 echo 'BOMB-DIAG/1 END'

@@ -18,7 +18,7 @@ int main(int argc, char **argv)
     /* systemd can have already unmounted some or all of these mounts. */
     umount2("/oldroot", MNT_DETACH);
     sync();
-    for (int i = 1; i >= 0; --i) {
+    for (int i = access("/direct-store", F_OK) ? 1 : 0; i >= 0; --i) {
         int fd = open(i ? "/dev/loop1" : "/dev/loop0", O_RDONLY | O_CLOEXEC);
         if (fd >= 0) {
             ioctl(fd, LOOP_CLR_FD, 0);

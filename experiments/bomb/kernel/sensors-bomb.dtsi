@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Experimental AP sensor buses, based on atom's mt6873-xiaomi-atom-sensors.dts.
+ * UFS only, with SCP off and both strict identity patches applied.
+ * Stock bomb DTB + DTBO give the controllers but no chip descriptions.
+ * OrangeFox pinmux matched SCP_SPI2 and SCP_SCL0/SDA0. The handset
+ * SCP image references LSM6DSO, LSM6DSOQ and AKM09918. Switch the six
+ * pins to their AP alternatives for guarded identity checks.
+ */
+#include <dt-bindings/clock/mt6873-clk.h>
+#include <dt-bindings/clock/mt8192-clk.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/pinctrl/mt6873-pinfunc.h>
+
+/ {
+	imp_iic_wrap_ws: clock-controller@11d23000 {
+		compatible = "mediatek,mt8192-imp_iic_wrap_ws";
+		reg = <0 0x11d23000 0 0x1000>;
+		#clock-cells = <1>;
+	};
+
+	i2c1: i2c@11d20000 {
+		/* Match I2C0/5: the original DMA path timed out reading WIA. */
+		compatible = "mediatek,mt6875-i2c";
+		reg = <0 0x11d20000 0 0x1000>, <0 0x10217100 0 0x80>;
+		interrupts = <GIC_SPI 113 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&imp_iic_wrap_ws CLK_IMP_IIC_WRAP_WS_I2C1>,
+			 <&infracfg_ao INFRACFG_AO_AP_DMA_CG>;
+		clock-names = "main", "dma";
+		/* Leave the shared top clock parent set by the existing buses. */
+		clock-div = <3>;
+		clock-frequency = <400000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2c1_sensor_pins>;
+
+		magnetometer@c {
+			compatible = "asahi-kasei,ak09918";
+			reg = <0x0c>;
+		};
+	};
+
+	spi2: spi@11012000 {
+		compatible = "mediatek,mt6765-spi";
+		reg = <0 0x11012000 0 0x100>;
+		interrupts = <GIC_SPI 161 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clk26m>, <&clk26m>,
+			 <&infracfg_ao INFRACFG_AO_SPI2_CG>;
+		clock-names = "parent-clk", "sel-clk", "spi-clk";
+		mediatek,pad-select = <0>;
+		mediatek,no-sel-clk;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&spi2_sensor_pins>;
+
+		imu@0 {
+			compatible = "st,lsm6dso";
+			reg = <0>;
+			spi-max-frequency = <1000000>;
+			/* Portrait top was reported as right-up. Display +Y is
+			 * IMU +X. Keep face-up +Z and a right-handed frame.
+			 */
+			mount-matrix = "0", "-1", "0",
+				       "1",  "0", "0",
+				       "0",  "0", "1";
+			st,disable-sensor-hub;
+		};
+	};
+};
+
+&pio {
+	i2c1_sensor_pins: i2c1-sensor-pins {
+		bus-pins {
+			pinmux = <PINMUX_GPIO118__FUNC_SCL1>,
+				 <PINMUX_GPIO119__FUNC_SDA1>;
+			input-enable;
+		};
+	};
+
+	spi2_sensor_pins: spi2-sensor-pins {
+		bus-pins {
+			pinmux = <PINMUX_GPIO114__FUNC_SPI2_MI>,
+				 <PINMUX_GPIO115__FUNC_SPI2_CSB>,
+				 <PINMUX_GPIO116__FUNC_SPI2_MO>,
+				 <PINMUX_GPIO117__FUNC_SPI2_CLK>;
+			input-enable;
+		};
+	};
+};

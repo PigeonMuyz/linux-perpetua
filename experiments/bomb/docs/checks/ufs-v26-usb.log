@@ -1,0 +1,38 @@
+15:42:04 BOMB-UFS/1 Reading system image.
+15:42:10 CAMERA v4l2_class=1 media_bus=1 media_nodes=0 subdev_nodes=0 video_nodes=0 known_processing=0 capture=untested
+15:42:11 STATE verified previous boot marker
+15:42:11 STATE native userdata migrated=no
+15:42:11 STATE existing user settings files=1
+15:42:11 CAMERA i2c2=absent i2c4=absent i2c7=absent i2c8=absent seninf_top=absent camsys=absent
+15:42:11 STATE root_kib=235991904 used_kib=1421968 free_kib=234553552
+15:42:11 SENSOR spi2=bound i2c1=bound
+15:42:11 PANEL card0-DSI-1 connected 1080x2400
+15:42:11 SENSOR lsm6dso id=verified
+15:42:11 SENSOR ak09918 id=verified
+15:42:11 SENSOR gyro xyz=nonzero
+15:42:11 CPU scheduled=0,1,2,3,4,5,6,7
+15:42:11 SENSOR accel xyz=nonzero
+15:42:11 SENSOR magn xyz=nonzero
+15:42:11 SENSOR iio accel=1 gyro=1 magn=1
+15:42:11 DENIAL active
+15:42:11 UNIT NRestarts=0
+15:42:15 GPU session=impeller_gles
+15:42:15 GPU egl_verified=renderD128
+15:42:28 WIFI wlan0-ready
+15:42:32 WIFI station=wlan0 nm=100 link=up
+15:42:32 WIFI station ipv4 assigned
+15:42:32 WIFI rx_packets=173 tx_packets=103
+15:42:33 STATE root_kib=235991904 used_kib=1422024 free_kib=234553496
+15:42:33 SENSOR steinerd HasAccel=1
+15:42:33 SENSOR steinerd HasGyro=1
+15:42:33 SENSOR steinerd HasCompass=1
+15:42:33 SENSOR steinerd HasOrientation=1
+15:42:33 SENSOR steinerd HasLight=0
+15:42:33 SENSOR steinerd HasProximity=0
+15:42:37 SESSION_SOCKET_READY
+15:42:45 WIFI rx_packets=4923 tx_packets=2937
+15:42:58 WIFI rx_packets=9341 tx_packets=4631
+15:42:58 STATE root_kib=235991904 used_kib=1432976 free_kib=234542544
+15:43:10 WIFI rx_packets=10812 tx_packets=5409
+15:43:23 WIFI rx_packets=11788 tx_packets=5981
+15:43:23 STATE root_kib=235991904 used_kib=1436752 free_kib=234538768
