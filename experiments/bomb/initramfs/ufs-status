@@ -6,6 +6,10 @@ exec </dev/null >/dev/ttyGS0
 echo 'BOMB-DIAG/1 BEGIN'
 info() {
     echo "SYSTEM $(uname -r) cpu=$(cat /sys/devices/system/cpu/online) state=$(systemctl is-system-running)"
+    [ ! -f /run/bomb/state-status ] || cat /run/bomb/state-status
+    echo "NET devices $(ls /sys/class/net | tr '\n' ' ')"
+    echo "NET NetworkManager $(systemctl is-active NetworkManager) networkd $(systemctl is-active systemd-networkd)"
+    if ip -4 -o address show dev usb0 2>/dev/null | grep -q 'scope global'; then echo 'NET usb0 ipv4 assigned'; fi
     echo "DRM $(ls /dev/dri | tr '\n' ' ')"
     for dev in /sys/class/drm/card[0-9] /sys/class/drm/renderD*; do
         [ -d "$dev" ] || continue
@@ -16,17 +20,27 @@ info() {
         echo "PANEL ${port##*/} $(cat "$port/status") $(head -n1 "$port/modes")"
     done
     for ev in /sys/class/input/event*/device/name; do
-        grep -Eiq 'touch|focal|ft[0-9]|fts_' "$ev" && echo "INPUT $(head -c 56 "$ev")"
+        grep -Eiq 'touch|focal|ft[0-9]|fts_|keypad|kpd|pmic-keys' "$ev" && echo "INPUT $(head -c 56 "$ev")"
     done
-    journalctl -q -b -k --no-pager -o cat | grep -Ei 'panfrost|drm.*(error|fail|init)|focaltech|ft5452|GPU.*(fault|error)|mtk.*iommu.*fault' | tail -n 18 | cut -c1-190 | sed 's/^/KERNEL /'
+    for device in /sys/bus/platform/devices/13000000.* /sys/bus/platform/devices/13fbf000.* /sys/bus/platform/devices/10027000.* /sys/bus/platform/devices/*power-controller* /sys/bus/spmi/devices/*; do
+        [ -d "$device" ] || continue
+        echo "DRIVER ${device##*/} $(readlink "$device/driver" | cut -c1-100) waiting=$(cat "$device/waiting_for_supplier" 2>/dev/null)"
+    done
+    if [ -r /sys/kernel/debug/devices_deferred ]; then
+        grep -Ei 'spmi|pmic|mfg|regulator|gpu|13000000|13fbf000|10027000|power-controller' /sys/kernel/debug/devices_deferred | cut -c1-190 | sed 's/^/DRIVER deferred /'
+    fi
+    journalctl -q -b -k --no-pager -o cat | grep -Ei 'panfrost|drm.*(error|fail|init)|focaltech|ft5452|GPU|spmi|mali|mfg|mt6315|mt6873.*(fail|defer)|mtk.*iommu.*fault|13000000|13fbf000|power-controller|vgpu|vsram_others|oom-kill' | grep -ivE 'cmdline|command line|serialno|bootargs' | tail -n 50 | cut -c1-190 | sed 's/^/KERNEL /'
 }
 detail() {
     systemctl show denial.service -p Result -p ExecMainCode -p ExecMainStatus -p NRestarts | sed 's/^/UNIT /'
+    if [ -f /run/bomb/state-status ]; then return; fi
     journalctl -q -b -u denial.service -o cat --no-pager -n 50 | grep -ivE 'password|token|serialno|credential|authorization|cookie|androidboot' | tail -n 30 | cut -c1-310 | sed 's/^/SESSION /'
+    journalctl -q -b -o cat -n 120 --no-pager -t deniald -t denial-session -t systemd-coredump | grep -Ei 'drm|gbm|gpu|gles|egl|renderer|flutter|fatal|panic|deniald|error|failed|assertion|aborted|mali|panfrost|denial-session' | grep -ivE 'password|token|serialno|credential|authorization|cookie|androidboot' | tail -n 32 | cut -c1-310 | sed 's/^/SESSION /'
     systemctl --failed --plain --no-legend --no-pager | awk '{print "FAILED " $1}' | head -n 10
 }
 info
 prior=unknown
+alive=0
 for i in $(seq 1 80); do
     state=$(systemctl is-active denial.service)
     if [ "$state" != "$prior" ] || [ $((i % 6)) = 0 ]; then
@@ -35,7 +49,11 @@ for i in $(seq 1 80); do
         prior=$state
     fi
     if [ "$state" = active ] && [ -n "$(find /run/user/ -mindepth 2 -maxdepth 2 -name 'wayland-*' -type s -print -quit 2>/dev/null)" ]; then
-        echo SESSION_SOCKET_READY
+        alive=$((alive+1))
+        echo "SESSION wayland observation $alive"
+        [ "$alive" -ne 6 ] || echo SESSION_SOCKET_READY
+    else
+        alive=0
     fi
     # Retry once after the graphical seat and display drivers have settled.
     if [ "$i" -eq 22 ] && [ "$state" = failed ]; then

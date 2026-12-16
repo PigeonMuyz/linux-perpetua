@@ -2,3 +2,5 @@
 initramfs/init text eol=lf
 initramfs/init-ufs text eol=lf
 initramfs/ufs-status text eol=lf
+initramfs/ufs-reboot text eol=lf
+kernel/*.patch whitespace=-blank-at-eol,-space-before-tab

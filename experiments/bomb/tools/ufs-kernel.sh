@@ -24,3 +24,4 @@ python3 /port/tools/test-relocation.py vmlinux arch/arm64/boot/Image.gz
 cp arch/arm64/boot/Image.gz /port/build/Image.ufs.gz
 cp "$d/$n.dtb" /port/build/builtin-ufs.dtb
 cp .config /port/build/ufs.config
+gcc -Wall -Wextra -static -Os -s /port/tools/shutdown.c -o /port/build/bomb-shutdown

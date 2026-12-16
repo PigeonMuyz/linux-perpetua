@@ -12,6 +12,8 @@ cd /linux-7.2.12
 for f in /port/upstream/atom-mainline/patches/*.patch /port/upstream/atom-mainline/patches/debian/*.patch; do
     git apply --whitespace=nowarn "$f"
 done
+git apply /port/kernel/spmi-channel-before-probe.patch
+git apply /port/kernel/mt6873-bootloader-reboot.patch
 /port/kernel/configure.sh
 make -j"${JOBS:-4}" Image.gz
 cp arch/arm64/boot/Image.gz /port/build/

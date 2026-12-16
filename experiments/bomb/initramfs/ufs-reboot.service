@@ -1,0 +1,16 @@
+[Unit]
+Description=Accept a signed fastboot reboot request over the development USB port
+After=systemd-udev-trigger.service
+ConditionPathExists=/run/bomb/reboot.pub
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /run/bomb/ufs-reboot
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=4s
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+# systemctl may need to stage the reboot argument under /run/systemd/.
+ProtectSystem=full

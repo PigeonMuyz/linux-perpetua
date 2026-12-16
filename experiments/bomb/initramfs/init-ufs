@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# UFS read-only first boot. No BCB, formatting, fsck, or USB host dependency.
+# Read-only by default. Persistent mode requires a separate prepared ext4 file.
 export PATH=/bin
 /bin/busybox --install -s /bin
 mount -t proc proc /proc || exit 1
@@ -14,7 +14,7 @@ log() {
     if [ -d /run/bomb ]; then echo "$*" >/run/bomb/stage; fi
 }
 stop() {
-    log "STOP $*. No Android disk writes."
+    log "STOP $*. Boot halted."
     while :; do sleep 3600; done
 }
 grep -aq 'xiaomi,bomb' /proc/device-tree/compatible || stop board
@@ -33,9 +33,19 @@ usb_status() {
     echo bomb-ufs >"$g/strings/0x409/serialnumber"
     echo 'Boot status' >"$g/configs/c.1/strings/0x409/configuration"
     ln -s "$g/functions/acm.usb0" "$g/configs/c.1/" || return 1
-    for i in $(seq 1 12); do
+    # Optional USB Ethernet. Keep ACM first so the signed restart port stays stable.
+    eth=$g/functions/ecm.usb0
+    if mkdir "$eth" && echo 02:44:4e:42:01:01 >"$eth/host_addr" &&
+       echo 02:44:4e:42:01:02 >"$eth/dev_addr"; then
+        ln -s "$eth" "$g/configs/c.1/ecm.usb0" || :
+    fi
+    for _ in $(seq 1 12); do
         udc=$(ls /sys/class/udc | head -n1)
-        if [ -n "$udc" ]; then echo "$udc" >"$g/UDC" && return 0; fi
+        if [ -n "$udc" ]; then
+            echo "$udc" >"$g/UDC" && return 0
+            rm -f "$g/configs/c.1/ecm.usb0"
+            echo "$udc" >"$g/UDC" && return 0
+        fi
         sleep 1
     done
     return 1
@@ -53,7 +63,9 @@ log "Denial UFS probe $(uname -r)"
 read -r size hash </payload || stop payload
 mem=$(awk '/MemAvailable:/{print $2}' /proc/meminfo)
 [ "$mem" -ge $((size / 1024 + 700000)) ] || stop memory
-for n in $(seq 1 45); do
+for _ in $(seq 1 45); do
+    # sysfs block names contain no spaces. Count matches before choosing one.
+    # shellcheck disable=SC2046
     set -- $(grep -lx 'PARTNAME=userdata' /sys/class/block/*/uevent 2>/dev/null)
     [ "$#" -gt 0 ] && break
     sleep 1
@@ -86,7 +98,63 @@ echo "$hash  $file" | sha256sum -c - || stop checksum
 log 'System verified. UFS unmounted.'
 losetup -r /dev/loop0 "$file" || stop loop
 mount -t squashfs -o ro /dev/loop0 /run/bomb/lower || stop squashfs
-mount -t overlay -o lowerdir=/run/bomb/lower,upperdir=/run/bomb/upper,workdir=/run/bomb/work overlay /newroot || stop overlay
+base=/run/bomb
+persist=no
+if [ -x /bomb-shutdown ]; then
+    # Do not replay Android's journal after a hard reset. Only a system
+    # verified against the digest above may be used for a volatile boot.
+    flags=$(od -An -tu4 -j1120 -N4 "$dev" | tr -d ' ')
+    clean=$(od -An -tu2 -j1082 -N2 "$dev" | tr -d ' ')
+    if [ -n "$flags" ] && [ "$clean" = 1 ] && [ $((flags & 4)) = 0 ]; then
+        persist=yes
+    else
+        echo 'STATE volatile userdata requires a filesystem check' >/run/bomb/state-status
+        log 'Read-only rescue. Changes will not persist. Check userdata in OrangeFox.'
+        sleep 3
+    fi
+fi
+if [ "$persist" = yes ]; then
+    # Keep the verified system in RAM. Only the named state filesystem is
+    # an overlay upper layer. Never format, resize or repair a partition here.
+    state=$dir/state.ext4
+    check_state() {
+        [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c '%u:%g:%a' "$dir")" = 0:0:700 ] &&
+        [ -f "$state" ] && [ ! -L "$state" ] &&
+        [ "$(stat -c '%u:%g:%a:%h:%s' "$state")" = 0:0:600:1:8589934592 ] &&
+        [ "$(dd if="$state" bs=1 skip=1144 count=10 2>/dev/null)" = BOMB_STATE ]
+    }
+    mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$dev" /run/bomb/media || stop check-mount
+    check_state || stop state-file
+    umount /run/bomb/media || stop check-unmount
+    parent=$(basename "$(dirname "$(readlink -f "$node")")")
+    case "$parent" in sd[a-z]) ;; *) stop parent ;; esac
+    blockdev --setrw "/dev/$parent" || stop lun
+    for part in "/dev/$parent"[0-9]*; do
+        [ "$part" = "$dev" ] || blockdev --setro "$part" || stop protect
+    done
+    blockdev --setrw "$dev" || stop unlock
+    mount -t ext4 -o rw,nosuid,nodev,noexec,noatime "$dev" /run/bomb/media || stop state-media
+    check_state || stop state-recheck
+    base=/run/bomb/state
+    mkdir -m 0700 "$base" || stop state-dir
+    losetup /dev/loop1 "$state" || stop state-loop
+    mount -t ext4 -o rw,noatime /dev/loop1 "$base" || stop state-mount
+    mkdir -p "$base/upper" "$base/work" || stop upper
+    for path in "$base/upper" "$base/work"; do [ ! -L "$path" ] || stop state-link; done
+    mkdir -m 0700 /run/initramfs || stop exitrd
+    mkdir /run/initramfs/dev /run/initramfs/sys /run/initramfs/proc /run/initramfs/run /run/initramfs/oldroot || stop exitrd-paths
+    cp /bomb-shutdown /run/initramfs/shutdown || stop exitrd-copy
+    touch /run/initramfs/bomb-exitrd
+    if [ -f "$base/boot-tested" ] && [ "$(cat "$base/boot-tested")" = bomb-state-v1 ]; then
+        echo 'STATE verified previous boot marker' >/run/bomb/state-status
+    else
+        echo 'STATE first mounted' >/run/bomb/state-status
+        echo 'bomb-state-v1' >"$base/boot-tested" || stop state-test
+        sync
+    fi
+    log 'Persistent overlay mounted.'
+fi
+mount -t overlay -o "lowerdir=/run/bomb/lower,upperdir=$base/upper,workdir=$base/work" overlay /newroot || stop overlay
 test -x /newroot/usr/lib/systemd/systemd || stop systemd
 test -x /newroot/usr/bin/deniald || stop deniald
 units=/run/systemd/system
@@ -94,15 +162,23 @@ mkdir -p "$units/multi-user.target.wants" "$units/denial.service.d"
 for unit in udisks2.service systemd-repart.service systemd-growfs-root.service systemd-hibernate-resume.service systemd-fsck-root.service systemd-pstore.service; do
     ln -s /dev/null "$units/$unit" || stop mask
 done
+if [ -f /reboot.pub ]; then
+    cp /reboot.pub /ufs-reboot /run/bomb/ || stop reboot
+    cp /ufs-reboot.service "$units/" || stop reboot-unit
+    ln -s ../ufs-reboot.service "$units/multi-user.target.wants/ufs-reboot.service" || stop reboot-link
+fi
 cp /ufs-status /run/bomb/ || stop diagnostics
 cp /bomb-status.service "$units/" || stop status
 ln -s ../bomb-status.service "$units/multi-user.target.wants/bomb-status.service" || stop link
-for n in $(seq 1 8); do [ -c /dev/dri/renderD128 ] && break; sleep 1; done
+for _ in $(seq 1 8); do [ -c /dev/dri/renderD128 ] && break; sleep 1; done
 if [ ! -c /dev/dri/renderD128 ]; then
     log 'No renderD128 after 8s. Let denial-session select the render device.'
     printf '%s\n' '[Service]' 'UnsetEnvironment=DENIAL_RENDER_DEVICE' >"$units/denial.service.d/99-bomb.conf"
 fi
-log 'Launching Denial. This test session is volatile.'
+# DHCP client on the cable for a computer that already shares its network.
+mkdir -p /run/systemd/network
+printf '%s\n' '[Match]' 'Name=usb0' '[Link]' 'RequiredForOnline=no' '[Network]' 'DHCP=ipv4' '[DHCPv4]' 'RouteMetric=2048' >/run/systemd/network/10-phone-usb.network
+log 'Launching Denial.'
 kill "$monitor" 2>/dev/null || :
 for m in dev sys proc run; do
     mount --move "/$m" "/newroot/$m" || stop "move $m"

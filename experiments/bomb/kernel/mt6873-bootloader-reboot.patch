@@ -1,0 +1,85 @@
+--- a/drivers/mfd/mt6397-core.c
++++ b/drivers/mfd/mt6397-core.c
+@@ -360,6 +360,44 @@
+ 	return NOTIFY_DONE;
+ }
+ 
++/* Mirror the vendor kernel's optional RTC fastboot marker. Do sleeping
++ * regmap I/O while the PMIC wrapper is still available, before restart.
++ */
++struct mt6359_boot_mode {
++	struct notifier_block nb;
++	struct regmap *map;
++};
++
++static int mt6359_bootloader_reboot(struct notifier_block *nb,
++				    unsigned long action, void *cmd)
++{
++	struct mt6359_boot_mode *mode = container_of(nb, struct mt6359_boot_mode, nb);
++	unsigned int val;
++	int ret;
++
++	if (action != SYS_RESTART || !cmd || strcmp(cmd, "bootloader"))
++		return NOTIFY_DONE;
++
++	ret = regmap_read(mode->map, MT6359_RTC_PDN1, &val);
++	/* Do not combine modes if recovery or power-off charging is pending. */
++	if (!ret && (val & (GENMASK(5, 4) | BIT(14))))
++		return NOTIFY_DONE;
++	if (!ret)
++		ret = regmap_update_bits(mode->map, MT6359_RTC_PDN1, BIT(13), BIT(13));
++	if (!ret)
++		ret = regmap_write(mode->map, MT6359_RTC_WRTGR, 1);
++	if (!ret)
++		ret = regmap_read_poll_timeout(mode->map, MT6359_RTC_BBPU, val,
++					       !(val & BIT(6)), 10, 10000);
++	if (!ret)
++		ret = regmap_read(mode->map, MT6359_RTC_PDN1, &val);
++	if (!ret && !(val & BIT(13)))
++		ret = -EIO;
++	if (ret)
++		pr_warn("mt6359: RTC fastboot marker failed: %d\n", ret);
++	return NOTIFY_DONE;
++}
++
+ static int mt6397_probe(struct platform_device *pdev)
+ {
+ 	int ret;
+@@ -402,6 +440,20 @@
+ 	ret = pmic_core->irq_init(pmic);
+ 	if (ret)
+ 		return ret;
++
++	if (pmic->chip_id == MT6359_CHIP_ID &&
++	    of_property_read_bool(pdev->dev.of_node, "xiaomi,bootloader-reboot")) {
++		struct mt6359_boot_mode *mode;
++
++		mode = devm_kzalloc(&pdev->dev, sizeof(*mode), GFP_KERNEL);
++		if (!mode)
++			return -ENOMEM;
++		mode->map = pmic->regmap;
++		mode->nb.notifier_call = mt6359_bootloader_reboot;
++		ret = devm_register_reboot_notifier(&pdev->dev, &mode->nb);
++		if (ret)
++			dev_warn(&pdev->dev, "RTC reboot notifier failed: %d\n", ret);
++	}
+ 
+ 	if (pmic->chip_id == MT6359_CHIP_ID &&
+ 	    of_property_read_bool(pdev->dev.of_node, "system-power-controller")) {
+--- a/drivers/watchdog/mtk_wdt.c
++++ b/drivers/watchdog/mtk_wdt.c
+@@ -234,6 +234,14 @@
+ 
+ 	wdt_base = mtk_wdt->wdt_base;
+ 
++	/* Match the MT6873 LK reboot reason without touching the BCB. */
++	if (data && !strcmp(data, "bootloader") &&
++	    of_device_is_compatible(wdt_dev->parent->of_node, "mediatek,mt6873-wdt") &&
++	    of_property_read_bool(wdt_dev->parent->of_node, "xiaomi,bootloader-reboot")) {
++		reg = readl(wdt_base + 0x24); /* WDT_NONRST_REG2 */
++		writel(reg | BIT(2), wdt_base + 0x24);
++	}
++
+ 	/* Enable reset in order to issue a system reset instead of an IRQ */
+ 	reg = readl(wdt_base + WDT_MODE);
+ 	reg &= ~WDT_MODE_IRQ_EN;
