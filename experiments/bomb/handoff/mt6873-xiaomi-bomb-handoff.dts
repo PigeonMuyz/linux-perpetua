@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Built-in Linux tree: LK only sees the original MTK DT table. */
+#include "mt6873-xiaomi-bomb.dts"
+/delete-node/ &{/lk-overlay-targets};
+/delete-node/ &{/lk-handoff-shims};
+/delete-node/ &{/soc/dramc};
+&chosen {
+	bootargs = "console=tty0 rdinit=/init panic=0 noresume systemd.gpt_auto=no systemd.mask=serial-getty@ttyGS0.service";
+	fdt-handoff {
+		stock-compatible = "mediatek,MT6873";
+		stock-model = "MT6875";
+		stock-device-compatible = "maxim,ds28e16";
+		keep-initrd;
+	};
+};

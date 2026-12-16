@@ -1,0 +1,16 @@
+codename = "bomb"
+model = "Xiaomi Redmi 10X Pro 5G"
+chassis = "handset"
+soc = "mt6873"
+dtb = "mediatek/mt6873-xiaomi-bomb.dtb"
+
+[display]
+panel = "samsung,s6e8fc01-atom"
+resolution = [1080, 2400]
+refresh_hz = [60]
+
+[touch]
+controller = "focaltech,ft5452"
+
+[gpu]
+compatible = "mediatek,mt6873-mali"

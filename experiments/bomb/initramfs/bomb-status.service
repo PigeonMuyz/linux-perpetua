@@ -1,0 +1,9 @@
+[Unit]
+Description=Report live launch state to the attached host without opening a login
+After=denial.service
+ConditionPathExists=/dev/ttyGS0
+
+[Service]
+Type=oneshot
+TimeoutStartSec=150
+ExecStart=/bin/sh -c 'for i in $(seq 1 24); do state=$(systemctl is-active denial.service); echo "DENIAL $state" > /dev/ttyGS0; if [ "$state" = active ] && [ -e /dev/dri/renderD128 ] && ls /run/user/*/wayland-* >/dev/null 2>&1; then echo SESSION_SOCKET_READY > /dev/ttyGS0; exit 0; fi; sleep 5; done'

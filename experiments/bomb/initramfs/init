@@ -1,0 +1,71 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Denial Mobile live boot for Redmi 10X Pro (bomb). No partition installer.
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/null >/dev/console 2>&1
+log() { echo "bomb: $*"; echo "bomb: $*" >/dev/kmsg; }
+halt_live() {
+    log "STOP $*. Hold Power to leave the live system."
+    while :; do sleep 3600; done
+}
+grep -aq 'xiaomi,bomb' /proc/device-tree/compatible || halt_live "incompatible board"
+mount -t tmpfs -o mode=0755,size=60% tmpfs /run || halt_live tmpfs
+mkdir -p /run/bomb /dev/pts /sys/kernel/config
+mount -t configfs configfs /sys/kernel/config || halt_live configfs
+g=/sys/kernel/config/usb_gadget/bomb
+mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/acm.usb0" || halt_live ACM
+echo 0x1d6b > "$g/idVendor"
+echo 0x0104 > "$g/idProduct"
+echo Linux > "$g/strings/0x409/manufacturer"
+echo Denial-Bomb-Live > "$g/strings/0x409/product"
+echo bomb-live > "$g/strings/0x409/serialnumber"
+echo 'Read-only live image transport' > "$g/configs/c.1/strings/0x409/configuration"
+echo 100 > "$g/configs/c.1/MaxPower"
+ln -s "$g/functions/acm.usb0" "$g/configs/c.1/" || halt_live link
+for n in $(seq 1 30); do
+    udc=$(ls /sys/class/udc | head -n1)
+    [ -n "$udc" ] && break
+    sleep 1
+done
+[ -n "$udc" ] || halt_live "no USB device controller"
+echo "$udc" > "$g/UDC" || halt_live UDC
+log "Denial Mobile test / $(uname -r). Waiting for USB rootfs."
+read -r size hash </payload
+mem=$(awk '/MemAvailable:/{print $2}' /proc/meminfo)
+[ "$mem" -ge $((size / 1024 + 700000)) ] || halt_live "insufficient RAM: $mem KiB"
+/bin/drm-probe >/run/bomb/probe.txt 2>&1
+grep -E 'driver=|DSI-1|1080x2400|ABS_MT|atomic=' /run/bomb/probe.txt
+exec 3<>/dev/ttyGS0 || halt_live ttyGS0
+stty raw -echo -ixon -ixoff -opost <&3 || halt_live stty
+# Only accept the fixed-size, digest-bound squashfs embedded in this build.
+# No console or persistent write command over USB.
+while :; do
+    printf 'BOMB-LIVE/1 %s %s\n' "$size" "$hash" >&3
+    if read -r -t 3 request <&3 && [ "$request" = "SEND $hash" ]; then break; fi
+    sleep 1
+done
+grep -E 'driver=|DSI-1|1080x2400|ABS_MT|atomic=' /run/bomb/probe.txt >&3
+printf 'READY\n' >&3
+file=/run/bomb/live.sqfs
+timeout 900 head -c "$size" <&3 > "$file" || { echo 'FAIL read' >&3; halt_live transfer; }
+echo 'VERIFY' >&3
+echo "$hash  $file" | sha256sum -c - || { echo 'FAIL checksum' >&3; halt_live checksum; }
+mkdir -p /run/bomb/lower /run/bomb/upper /run/bomb/work
+losetup -r /dev/loop0 "$file" || { echo 'FAIL loop' >&3; halt_live loop; }
+mount -t squashfs -o ro /dev/loop0 /run/bomb/lower || { echo 'FAIL squashfs' >&3; halt_live squashfs; }
+mount -t overlay -o lowerdir=/run/bomb/lower,upperdir=/run/bomb/upper,workdir=/run/bomb/work overlay /newroot || { echo 'FAIL overlay' >&3; halt_live overlay; }
+test -x /newroot/usr/lib/systemd/systemd || halt_live "missing systemd"
+mkdir -p /run/systemd/system/multi-user.target.wants
+cp /bomb-status.service /run/systemd/system/
+ln -s ../bomb-status.service /run/systemd/system/multi-user.target.wants/bomb-status.service
+echo 'ROOT_OK' >&3
+exec 3>&-
+log "Verified root in RAM. Starting Denial."
+for m in dev sys proc run; do
+    mount --move "/$m" "/newroot/$m" || halt_live "move $m"
+done
+exec switch_root /newroot /usr/lib/systemd/systemd

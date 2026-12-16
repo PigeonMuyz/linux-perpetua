@@ -1,0 +1,7 @@
+/build/
+/private/
+/out/
+/upstream/
+*.pyc
+__pycache__/
+.DS_Store

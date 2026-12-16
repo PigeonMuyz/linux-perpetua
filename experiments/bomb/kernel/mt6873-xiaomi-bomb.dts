@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Xiaomi Redmi 10X Pro 5G (bomb) — direct LK, live USB, no Android storage.
+ * The 7.2.12 Atom patch series provides the shared MT6873 IP, FocalTech
+ * driver, S6E8FC01 DSI, Panfrost power domains and thermal trip points.
+ */
+#include "mt6873-xiaomi-atom-gpu-cma512-opp-thermal-protection-test.dts"
+
+/* LK supplies mblocks and physical RAM. Discard the Atom/U-Boot 6 GiB
+ * snapshot, its high CMA area, battery profile and GPU frequency table. */
+/delete-node/ &{/reserved-memory};
+/delete-node/ &{/battery-monitor};
+/delete-node/ &{/gpu-opp-table};
+&{/gpu@13000000} { /delete-property/ operating-points-v2; };
+
+&usb {
+	dr_mode = "peripheral";
+	/delete-property/ usb-role-switch;
+	/delete-property/ vbus-supply;
+	/delete-node/ ports;
+};
+&xhci { status = "disabled"; };
+&mt6360 { /delete-node/ tcpc; };
+&mt6360_chg { status = "disabled"; };
+&ufs { status = "disabled"; };
+
+/ {
+	model = "Xiaomi Redmi 10X Pro 5G";
+	compatible = "xiaomi,bomb", "mediatek,MT6873";
+	chosen: chosen { bootargs = ""; };
+	memory@40000000 { device_type = "memory"; reg = <0 0x40000000 0 0x80000000>; };
+	reserved_memory: reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+	};
+
+	/* LK searches by compatible, including on machines without firmware
+	 * loaded for SCP/ADSP. None of these children are bus devices. */
+	soc { dramc { status = "disabled"; }; };
+	lk-handoff-shims {
+		status = "disabled";
+		scp { compatible = "mediatek,scp"; status = "okay"; };
+		adsp-common { compatible = "mediatek,adsp_common"; status = "disabled"; };
+	};
+
+	/* Build script routes OEM overlay fixups here, without changing
+	 * phandles between Linux nodes, and checks a full overlay application. */
+	lk-overlay-targets {
+		status = "disabled";
+#include "bomb-fixups.dtsi"
+	};
+};
