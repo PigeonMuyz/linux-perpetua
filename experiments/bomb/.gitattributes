@@ -1,2 +1,4 @@
 *.sh text eol=lf
 initramfs/init text eol=lf
+initramfs/init-ufs text eol=lf
+initramfs/ufs-status text eol=lf

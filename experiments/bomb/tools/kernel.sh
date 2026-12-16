@@ -15,6 +15,7 @@ done
 /port/kernel/configure.sh
 make -j"${JOBS:-4}" Image.gz
 cp arch/arm64/boot/Image.gz /port/build/
+python3 /port/tools/test-relocation.py vmlinux /port/build/Image.gz
 cp .config /port/build/linux.config
 /port/kernel/compile-dt.sh
 python3 /port/handoff/integrate.py
@@ -22,6 +23,7 @@ make olddefconfig
 grep -qx CONFIG_ARM64_FDT_HANDOFF=y .config
 make -j"${JOBS:-4}" Image.gz
 cp arch/arm64/boot/Image.gz /port/build/Image.handoff.gz
+python3 /port/tools/test-relocation.py vmlinux /port/build/Image.handoff.gz
 cp .config /port/build/handoff.config
 cp arch/arm64/boot/dts/mediatek/mt6873-xiaomi-bomb-handoff.dtb /port/build/builtin.dtb
 cp /bin/busybox.static /port/build/busybox

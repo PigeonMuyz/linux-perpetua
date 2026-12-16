@@ -1,0 +1,9 @@
+[Unit]
+Description=Report graphics startup diagnostics to the attached test host
+After=systemd-journald.service
+ConditionPathExists=/dev/ttyGS0
+
+[Service]
+Type=simple
+ExecStart=/bin/sh /run/bomb/ufs-status
+TimeoutStopSec=2s

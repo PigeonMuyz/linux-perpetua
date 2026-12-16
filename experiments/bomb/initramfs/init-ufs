@@ -1,0 +1,110 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# UFS read-only first boot. No BCB, formatting, fsck, or USB host dependency.
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc || exit 1
+mount -t sysfs sysfs /sys || exit 1
+mount -t devtmpfs devtmpfs /dev || exit 1
+exec </dev/null >/dev/console 2>&1
+umask 022
+log() {
+    echo "bomb: $*"
+    echo "bomb: $*" >/dev/kmsg
+    if [ -d /run/bomb ]; then echo "$*" >/run/bomb/stage; fi
+}
+stop() {
+    log "STOP $*. No Android disk writes."
+    while :; do sleep 3600; done
+}
+grep -aq 'xiaomi,bomb' /proc/device-tree/compatible || stop board
+mount -t tmpfs -o mode=0755,size=55% tmpfs /run || stop tmpfs
+mkdir -m 0700 /run/bomb || stop runtime
+mkdir /run/bomb/media /run/bomb/lower /run/bomb/upper /run/bomb/work || stop mountpoints
+# Status output is best effort. No USB connection or host commands are required.
+usb_status() {
+    mkdir -p /sys/kernel/config
+    mount -t configfs configfs /sys/kernel/config || return 1
+    g=/sys/kernel/config/usb_gadget/bomb
+    mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/acm.usb0" || return 1
+    echo 0x1d6b >"$g/idVendor" && echo 0x0104 >"$g/idProduct" || return 1
+    echo Linux >"$g/strings/0x409/manufacturer"
+    echo Denial-Bomb-UFS >"$g/strings/0x409/product"
+    echo bomb-ufs >"$g/strings/0x409/serialnumber"
+    echo 'Boot status' >"$g/configs/c.1/strings/0x409/configuration"
+    ln -s "$g/functions/acm.usb0" "$g/configs/c.1/" || return 1
+    for i in $(seq 1 12); do
+        udc=$(ls /sys/class/udc | head -n1)
+        if [ -n "$udc" ]; then echo "$udc" >"$g/UDC" && return 0; fi
+        sleep 1
+    done
+    return 1
+}
+(
+    sleep 1
+    usb_status || exit 0
+    while [ -e /run/bomb/stage ]; do
+        echo "BOMB-UFS/1 $(cat /run/bomb/stage)" >/dev/ttyGS0
+        sleep 2
+    done
+) &
+monitor=$!
+log "Denial UFS probe $(uname -r)"
+read -r size hash </payload || stop payload
+mem=$(awk '/MemAvailable:/{print $2}' /proc/meminfo)
+[ "$mem" -ge $((size / 1024 + 700000)) ] || stop memory
+for n in $(seq 1 45); do
+    set -- $(grep -lx 'PARTNAME=userdata' /sys/class/block/*/uevent 2>/dev/null)
+    [ "$#" -gt 0 ] && break
+    sleep 1
+done
+[ "$#" = 1 ] || stop "userdata matches=$#"
+node=${1%/uevent}
+name=${node##*/}
+dev=/dev/$name
+[ -b "$dev" ] && [ -e "$node/partition" ] || stop partition
+[ "$(cat "$node/size")" = 475971520 ] || stop geometry
+[ -z "$(ls -A "$node/holders")" ] || stop held
+grep -q "^$dev " /proc/mounts && stop mounted
+# Lock all UFS LUNs and their partitions for this boot before starting userspace.
+for disk in /dev/sd[a-z]*; do
+    [ -b "$disk" ] || continue
+    blockdev --setro "$disk" || stop block-lock
+done
+[ "$(blockdev --getro "$dev")" = 1 ] || stop writable
+log 'UFS found. Opening ext4 read-only.'
+mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$dev" /run/bomb/media || stop ext4
+dir=/run/bomb/media/denial-bomb
+src=$dir/system.squashfs
+[ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$src" ] && [ ! -L "$src" ] || stop source
+[ "$(stat -c %s "$src")" = "$size" ] || stop size
+file=/run/bomb/live.sqfs
+log 'Reading system image.'
+cp "$src" "$file" || stop read
+umount /run/bomb/media || stop detach
+echo "$hash  $file" | sha256sum -c - || stop checksum
+log 'System verified. UFS unmounted.'
+losetup -r /dev/loop0 "$file" || stop loop
+mount -t squashfs -o ro /dev/loop0 /run/bomb/lower || stop squashfs
+mount -t overlay -o lowerdir=/run/bomb/lower,upperdir=/run/bomb/upper,workdir=/run/bomb/work overlay /newroot || stop overlay
+test -x /newroot/usr/lib/systemd/systemd || stop systemd
+test -x /newroot/usr/bin/deniald || stop deniald
+units=/run/systemd/system
+mkdir -p "$units/multi-user.target.wants" "$units/denial.service.d"
+for unit in udisks2.service systemd-repart.service systemd-growfs-root.service systemd-hibernate-resume.service systemd-fsck-root.service systemd-pstore.service; do
+    ln -s /dev/null "$units/$unit" || stop mask
+done
+cp /ufs-status /run/bomb/ || stop diagnostics
+cp /bomb-status.service "$units/" || stop status
+ln -s ../bomb-status.service "$units/multi-user.target.wants/bomb-status.service" || stop link
+for n in $(seq 1 8); do [ -c /dev/dri/renderD128 ] && break; sleep 1; done
+if [ ! -c /dev/dri/renderD128 ]; then
+    log 'No renderD128 after 8s. Let denial-session select the render device.'
+    printf '%s\n' '[Service]' 'UnsetEnvironment=DENIAL_RENDER_DEVICE' >"$units/denial.service.d/99-bomb.conf"
+fi
+log 'Launching Denial. This test session is volatile.'
+kill "$monitor" 2>/dev/null || :
+for m in dev sys proc run; do
+    mount --move "/$m" "/newroot/$m" || stop "move $m"
+done
+exec switch_root /newroot /usr/lib/systemd/systemd

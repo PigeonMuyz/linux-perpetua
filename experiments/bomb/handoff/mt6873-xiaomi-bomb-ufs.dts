@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Recovery diagnostic only. LK sees the original DTB and DTBO tables. */
+#include "mt6873-xiaomi-bomb-handoff.dts"
+&ufs { status = "okay"; };
+&chosen {
+    bootargs = "console=tty0 maxcpus=1 loglevel=7 log_buf_len=8M ramoops.mem_address=0x4d010000 ramoops.mem_size=0xe0000 ramoops.pmsg_size=0x10000 ramoops.console_size=0x40000 rdinit=/init noresume panic=0 systemd.gpt_auto=no systemd.show_status=1 systemd.mask=serial-getty@ttyGS0.service systemd.repart=0";
+};
