@@ -1,0 +1,68 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Report counts, bands and error categories only. Do not log network identities.
+export LC_ALL=C
+echo "WIFI unit=$(systemctl is-active ufs-wifi.service) phy=$(find /sys/class/ieee80211 -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
+for n in btif_drv connadp wmt_drv wmt_chrdev_wifi wlan_drv_gen4m_6873; do
+    [ ! -e "/sys/module/$n" ] || echo "WIFI module=$n"
+done
+for n in /sys/class/net/*/phy80211; do
+    [ -e "$n" ] || continue
+    d=${n%/phy80211}
+    iface=${d##*/}
+    case "$iface" in wlan0|wl[op]*) ;; *) continue ;; esac
+    state=$(timeout 3 nmcli -g GENERAL.STATE device show "$iface" 2>/dev/null | cut -d' ' -f1)
+    echo "WIFI station=$iface nm=${state:-none} link=$(cat "$d/operstate")"
+    if ip -o -4 address show dev "$iface" | grep -q 'scope global'; then
+        echo 'WIFI station ipv4 assigned'
+        awk '{if (NR==1) printf "WIFI rx_packets=%s ",$1; else printf "tx_packets=%s\n",$1}' "$d/statistics/rx_packets" "$d/statistics/tx_packets"
+    fi
+    timeout 4 nmcli -t -f FREQ device wifi list ifname "$iface" --rescan no 2>/dev/null |
+        awk '$1>=2400 && $1<2500 {lo++} $1>=4900 && $1<5900 {hi++} END {printf "WIFI scan bss_2g=%d bss_5g=%d\n",lo,hi}'
+done
+timeout 3 nmcli -t -f WIFI-HW,WIFI radio 2>/dev/null |
+    awk -F: '/^(enabled|disabled|missing):(enabled|disabled)$/ {print "WIFI hardware=" $1 " radio=" $2}'
+journalctl -b -q -k -o cat --no-pager | awk '
+{ s=tolower($0) }
+s ~ /consys|wcn|wmt|wlan|btif|gen4m|mt6635|wifi|conn-power/ {
+    if (s ~ /mt6635|0x6635/) chip=1
+    if (s ~ /wcn-launcher: soc chip id 0x6873/) soc=1
+    if (s ~ /unknown symbol/) cause["symbol"]=1
+    if (s ~ /invalid consys reserved memory/) cause["consys-memory"]=1
+    if (s ~ /invalid.*(wlan|wifi).*memory/) cause["wifi-memory"]=1
+    if (s ~ /wcn-launcher: .*failed/) cause["launcher"]=1
+    if (s ~ /regulator_get.*(failed|error)/) cause["supply-lookup"]=1
+    # The gen4m loader probes two optional overrides before using defaults.
+    if (s ~ /direct firmware load for wifi(_sigma)?[.]cfg failed/) {
+        optional[s ~ /wifi_sigma[.]cfg/ ? "wifi_sigma.cfg" : "wifi.cfg"]=1
+        next
+    }
+    if (s ~ /direct firmware load.*failed/) {
+        cause["fw-lookup"]=1
+        for (j=1;j<=NF;j++)
+            if ($j ~ /^(WIFI_RAM_CODE_soc2_0[A-Za-z0-9_.-]*|WMT_SOC.cfg|wifi[_.-][A-Za-z0-9_.-]*|soc2_0_[a-z0-9_.-]+|regulatory.db[.a-z0-9]*)$/)
+                lookup[$j]=1
+    }
+    if (s ~ /fail.*chip id|chip id.*fail/) cause["chip-id"]=1
+    if (s ~ /wmt turn on wifi fail/) cause["wmt-power"]=1
+    if (s ~ /wmt turn on wifi success/) powered=1
+    if (s ~ /fail|timed? ?out|error|invalid|not found|missing/) {
+        c="other"
+        if (s ~ /firmware|[.]bin|patch/) c="firmware"
+        else if (s ~ /supply|regulator|vcn|pmic/) c="regulator"
+        else if (s ~ /timeout|timed out/) c="timeout"
+        else if (s ~ /reserve|dma|emi|alloc/) c="memory"
+        else if (s ~ /power|domain|clock/) c="power"
+        else if (s ~ /probe/) c="probe"
+        bad[c]++
+    }
+}
+END {
+    for (file in optional) print "WIFI optional config absent=" file
+    for (file in lookup) print "WIFI firmware lookup miss=" file
+    for (reason in cause) print "WIFI report=" reason
+    if (powered) print "WIFI power confirmed"
+    if (soc) print "WIFI mt6873-detected"
+    if (chip) print "WIFI mt6635-detected"
+    for (c in bad) printf "WIFI kernel %s messages=%d\n",c,bad[c]
+}'

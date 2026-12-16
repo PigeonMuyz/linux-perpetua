@@ -4,10 +4,16 @@ from pathlib import Path
 from hashlib import sha1, sha256, file_digest
 from struct import unpack_from, pack
 from gzip import decompress
-import stat, sys
+import argparse, stat
 
 root = Path(__file__).resolve().parents[1]
-test_boot = sys.argv[1:] == ['--ufs-boot-test']
+parser = argparse.ArgumentParser(description=__doc__)
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--ufs-boot-test', action='store_true')
+mode.add_argument('--installed-wifi', action='store_true',
+                  help='require the paired, persistent Wi-Fi recovery, without maintenance flags')
+args = parser.parse_args()
+test_boot = args.ufs_boot_test
 img = (root / ('out/bomb-ufs-boot-test.img' if test_boot else 'out/bomb-ufs-recovery.img')).read_bytes()
 kernel_size, addr, ram_size, ram_addr, second, _, tags, page, version, _ = unpack_from('<10I', img, 8)
 overlay_size, offset, hsize, dtlen, dtaddr = unpack_from('<IQIIQ', img, 1632)
@@ -68,6 +74,25 @@ with payload.open('rb') as f:
     digest = file_digest(f, 'sha256').hexdigest()
 check(files['payload'][1] == f'{payload.stat().st_size} {digest}\n'.encode(), 'payload binding')
 print('PASS initramfs, BusyBox, init, length and SHA-256 of system image')
+for name in ('ufs-status','ufs-cpu','ufs-gpu','ufs-wireless-status'):
+    check(files[name] == (0o100700, (root/'initramfs'/name).read_bytes()), name)
+if 'wifi-modules' in files:
+    check(b'board' in files['init'][1], 'board guard')
+    for name in ('ufs-wifi','ufs-wifi.service'):
+        mode = 0o100644 if name.endswith('.service') else 0o100700
+        check(files[name] == (mode, (root/'initramfs'/name).read_bytes()), name)
+    for db in ('regulatory.db','regulatory.db.p7s'):
+        check(files['lib/firmware/'+db] == (0o100644, (root/'build'/db).read_bytes()), db)
+    wanted = {'btif_drv','connadp','wmt_drv','wmt_chrdev_wifi','wlan_drv_gen4m_6873'}
+    check({Path(n).stem for n in files if n.endswith('.ko')} == wanted, 'unexpected module set')
+    check(not any(n.endswith(('.bin','.cfg','/WIFI')) for n in files), 'unexpected device file')
+    for name in wanted:
+        path = 'wifi-modules/'+name+'.ko'
+        check(files[path] == (0o100600, (root/'build'/path).read_bytes()), name)
+    check(all(s in builtin for s in (b'consys@18002000', b'wifi@18000000', b'btif@1100c000')), 'DTS')
+    print('PASS Wi-Fi DT, five local modules and loader without firmware or calibration')
+else:
+    check('ufs-wifi' not in files and not any(n.endswith('.ko') for n in files), 'unexpected Wi-Fi loader')
 if 'reboot.pub' in files:
     check(files['reboot.pub'] == (0o100400, (root/'build/reboot.pub').read_bytes()), 'reboot public key')
     for name, mode in [('ufs-reboot',0o100700),('ufs-reboot.service',0o100644)]:
@@ -82,3 +107,12 @@ if 'bomb-shutdown' in files:
     check(files['bomb-shutdown'] == (0o100700, (root/'build/bomb-shutdown').read_bytes()), 'exitrd')
     check(b'state.ext4' in files['init'][1], 'state init')
     print('PASS persistent overlay and ARM64 exitrd')
+
+if args.installed_wifi:
+    for name in ('reboot.pub', 'bomb-shutdown', 'wifi-modules'):
+        check(name in files, 'missing ' + name)
+    for name in ('replay-carrier-journal', 'render-profile', 'ufs-wifi-debug'):
+        check(name not in files, 'unexpected maintenance feature ' + name)
+    check(files['wifi-modules/kernel.release'][1] == (root/'build/wifi-modules/kernel.release').read_bytes(),
+          'module release')
+    print('PASS normal paired Wi-Fi image without journal maintenance or profiling')

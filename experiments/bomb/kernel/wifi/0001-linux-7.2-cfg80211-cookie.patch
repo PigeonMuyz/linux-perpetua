@@ -1,0 +1,24 @@
+--- a/connectivity/wlan/core/gen4m/os/linux/gl_init.c
++++ b/connectivity/wlan/core/gen4m/os/linux/gl_init.c
+@@ -910,16 +910,16 @@
+ static int _q25_cfg_remain_on_channel(struct wiphy *wiphy,
+ 				      struct wireless_dev *wdev,
+ 				      struct ieee80211_channel *chan,
+-				      unsigned int duration, u64 cookie,
++				      unsigned int duration, u64 *cookie,
+ 				      const u8 *link_addr)
+ {
+-	return mtk_cfg_remain_on_channel(wiphy, wdev, chan, duration, &cookie);
++	return mtk_cfg_remain_on_channel(wiphy, wdev, chan, duration, cookie);
+ }
+ 
+ static int _q25_cfg_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
+-			    struct cfg80211_mgmt_tx_params *params, u64 cookie)
+-{
+-	return mtk_cfg_mgmt_tx(wiphy, wdev, params, &cookie);
++			    struct cfg80211_mgmt_tx_params *params, u64 *cookie)
++{
++	return mtk_cfg_mgmt_tx(wiphy, wdev, params, cookie);
+ }
+ 
+ #endif /* LINUX_VERSION_CODE */

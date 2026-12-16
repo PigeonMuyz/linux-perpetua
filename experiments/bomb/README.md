@@ -22,7 +22,9 @@ below before considering any experiments.
 | GPU and touch | Initializing the PMIF transaction channel before registering the bus let MT6315 and Panfrost probe. The Pro reported a Mali-G57, renderD128 and a connected 1080×2400 panel. Denial started the Flutter Impeller GLES backend at scale 2.75, submitted frames and received touch events. The tester confirmed the UI and touch. |
 | Reboot | The development service accepted a signed one-time USB request on the running Pro. The Mac saw the same model return to bootloader Fastboot without a key press. |
 | State and network | Two starts via recovery with a separate ext4-backed upper layer. The second boot read the first marker. Both reached the session socket and returned to Fastboot via signed requests. Read-only e2fsck and a separate libext2fs inspection found a clean state image with two mounts and changes under upper/etc and upper/var. USB Ethernet appeared on both ends. Internet access was not tested. |
-| Open | Thermal management, suspend, charging, long-term reliability and power consumption. The internal Wi-Fi interface is absent. Modem, Bluetooth, audio, cameras and biometrics are unverified. The original USB-only configuration deliberately disables UFS and the inherited charger node, drops atom's battery profile and omits the Droidloom Android images. |
+| CPU and GPU | All eight cores scheduled work. Both MCUPM frequency domains changed their measured clocks under schedutil. Panfrost completed jobs for the Impeller GLES session. GPU clock scaling is unverified. |
+| Internal Wi-Fi | MT6635 powered on with local calibration. NetworkManager listed 2.4 and 5 GHz networks, associated on wlan0, obtained IPv4 and showed increasing RX and TX packet counts. |
+| Open | Sustained thermal management, suspend, charging, long-term reliability and power consumption. Modem, Bluetooth, audio, cameras and biometrics are unverified. The original USB-only configuration deliberately disables UFS and the inherited charger node, drops atom's battery profile and omits the Droidloom Android images. |
 
 ## Design
 
@@ -100,8 +102,14 @@ handoff harness for both the second and third images.
 The MTK PMIF driver used to publish the controller before filling in the
 transaction register indices. Child probing can be synchronous. Moving that
 initialization earlier fixed the voltage read timeout on this unit. This
-does not change voltage settings. The experimental DT still uses one CPU
-and permissive firmware dependency tracking. The session is CPU limited.
+does not change voltage settings. The first nine tests used a single CPU and permissive
+firmware dependency tracking. In test ten all eight PSCI CPUs scheduled
+individual tasks. The compositor held five Panfrost clients. Fragment and
+vertex cycle counts increased while the tester scrolled, with no llvmpipe
+workers observed. The tester reported improvement with some remaining
+stutter. The GPU remains on the firmware clock near 358 MHz. This board
+reported a 218.4 MHz reference clock. GPU voltage and clock switching have
+not been validated on this unit.
 
 For the optional USB restart path, the kernel mirrors the
 [MTK watchdog reason](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/cezanne-r-oss/drivers/watchdog/mtk_wdt.c#L244-L252)
@@ -111,11 +119,38 @@ The USB receiver is absent unless explicitly packaged. It checks a short-lived
 Ed25519 challenge and accepts only a bootloader reboot. No secret key goes into
 the image. Serial diagnostics are unauthenticated. Use a trusted computer.
 
+## CPU and thermal management
+
+The UFS DT uses the MT6873 MCUPM configuration without AP control of VPROC.
+The scheduler has four Cortex-A55 and four Cortex-A76 cores. Denial receives
+both groups only when all eight CPUs are online. The frame thread utilization
+hint is gated on the big-core policy and cooling devices. The thermal maps
+use passive trips at 70 °C and critical trips at 115 °C. The CPU and CCI
+tables, transition delays, CPU identifiers, and connectivity resources can
+be compared to the merged stock tables with `tools/test-bomb-dt.py`.
+Short boot tests do not establish sustained thermal or battery performance.
+
 ## Networking and storage limits
 
 The Android vendor partition has soc2_0_3b_1 firmware but the WMT and gen4m
 modules are for 4.14.186. The [Atom kernel source release](https://github.com/Radiqalo/atom-mainline/blob/cca37b656dfa398f0b7c32f0717ecb979ae09d61/KERNEL-ADAPTATIONS.md)
 does not include the external modules used to associate on that board.
+For the new UFS build, [the Wi-Fi patches](kernel/wifi/README.md) target
+the external MT6873 drivers from [astro-linux618](https://github.com/atzandrew/astro-linux618/tree/64859a93c2d5cbb04cc09fa79592900127193a7c/kernel/delta/drivers/misc/mediatek-connectivity).
+The optional loader waits for a Wayland session and accepts the exact
+single-extent vendor layout on this unit. Under a private mount namespace it mounts the vendor extent and nvdata
+read-only with journal replay disabled. It stages the firmware under a
+root-only tmpfs directory and hands the local calibration directly to
+the driver's RAM buffer. No firmware, network credentials, or calibration
+records belong in the source tree or boot image. The loader never writes
+either source partition. A different layout requires a fresh audit.
+
+The loader deliberately waits ten seconds after the first Wayland socket
+before probing WMT. On the test phone the adapter appeared about 17 seconds
+after the graphics service started. An early settings view may temporarily
+show no adapter. Scanning both bands does not establish association on
+both, WAN reachability, roaming or suspend reliability.
+
 The eighth test exposes USB Ethernet alongside ACM. A DHCP client on usb0
 expects the computer to provide a network. The Mac detected the Ethernet
 interface. This alone does not provide Internet access.
@@ -129,7 +164,15 @@ filesystem holds the OverlayFS upper and work directories. It has no
 encryption or authentication. This development mode does not isolate Android
 data from a privileged Linux process. Do not use it for sensitive data.
 The exitrd handles the final reboot after systemd shutdown. A dirty outer
-journal in the ninth candidate selects a volatile session instead of replaying it. Check the file system in OrangeFox before using persistent storage again.
+journal selects a volatile rescue session. User settings stay on disk,
+but changes during rescue do not persist. Check the filesystem in OrangeFox
+before resuming normal use. A separate maintenance image on the test unit
+used `--replay-carrier-journal` for a known interrupted shutdown. It requires
+the exact tested feature set, no recorded errors, the correct geometry,
+a verified system and the existing state file. Even a read-only ext4 mount
+with replay enabled can write committed journal entries. The maintenance
+image verified that recovery finished before enabling persistent state.
+This option is off in the regular image.
 
 ## Vendor-kernel menu
 
@@ -180,11 +223,15 @@ guest needs a case-sensitive native filesystem.
 
 ```sh
 # Kernel guest, running as root inside the disposable VM
-apk add build-base bison flex bc openssl-dev elfutils-dev perl python3 git xz linux-headers dtc dtc-dev cpio gzip kmod bash diffutils findutils busybox-static util-linux coreutils rsync libdrm-dev
+apk add build-base bison flex bc curl openssl openssl-dev elfutils-dev perl python3 git xz linux-headers dtc dtc-dev cpio gzip kmod bash diffutils findutils busybox-static util-linux coreutils rsync libdrm-dev
 cd /port
 tools/kernel.sh
 # Optional, in the same build tree after the two RAM kernels
 tools/ufs-kernel.sh
+python3 tools/test-bomb-dt.py
+python3 tools/test-wifi-layout.py
+# Optional external stack, built against the final kernel
+tools/wifi-build.sh
 ```
 
 ```sh
@@ -194,6 +241,10 @@ cd /port
 tools/root-source.sh
 tools/root-live.sh
 tools/userspace-test.sh
+# Include the distro's signed regulatory database for built-in cfg80211
+for f in regulatory.db regulatory.db.p7s; do
+    unsquashfs -cat out/denial-bomb.squashfs usr/lib/firmware/$f >build/$f
+done
 ```
 
 ```sh
@@ -202,6 +253,9 @@ python3 tools/pack.py
 python3 tools/pack.py --handoff
 # Optional unsigned recovery payload for offline inspection only
 python3 tools/pack.py --ufs-recovery
+python3 tools/test-ufs.py
+# Optional wireless variant
+python3 tools/pack.py --ufs-recovery --wifi
 python3 tools/test-ufs.py
 (cd out && sha256sum -c SHA256SUMS)
 ```
@@ -232,8 +286,10 @@ gcc -static -Os -s tools/check-state.c -o build/check-state -lext2fs -lcom_err
 ```
 
 On the host, use a new dedicated Ed25519 key pair under private/ and export
-only its PEM public key as build/reboot.pub. The optional pack flags are
-`--signed-reboot` and `--state-image`. The macOS client
+only its PEM public key as build/reboot.pub. The paired wireless image uses
+`--ufs-recovery --signed-reboot --state-image --wifi`. Run
+`python3 tools/test-ufs.py --installed-wifi` before signing it. This check
+rejects profiling, driver debugging and journal maintenance flags. The macOS client
 `python3 tools/reboot-fastboot.py` needs private/reboot.pem (0600), OpenSSL 3
 and fastboot. Close other serial readers first. It checks the USB product,
 signs the challenge and checks the Fastboot product after acknowledgment.

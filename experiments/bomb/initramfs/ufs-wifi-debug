@@ -1,0 +1,52 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Independent bring-up trace. Avoid netlink, which may itself be waiting for RTNL.
+export LC_ALL=C
+exec </dev/null >/dev/ttyGS0 2>/dev/null
+for _ in $(seq 1 90); do
+    if [ -f /run/bomb/wifi-status ]; then
+        tail -n 1 /run/bomb/wifi-status
+        systemctl show ufs-wifi.service -p Result -p ExecMainCode -p ExecMainStatus | sed 's/^/WIFI service /'
+        for part in /sys/class/block/*/uevent; do
+            if grep -qx PARTNAME=userdata "$part"; then
+                dir=${part%/uevent}
+                dev=/dev/${dir##*/}
+                echo "STATE carrier valid=$(od -An -tu2 -j1082 -N2 "$dev" | tr -d ' ') features=$(od -An -tu4 -j1120 -N4 "$dev" | tr -d ' ') errors=$(od -An -tu4 -j1428 -N4 "$dev" | tr -d ' ')"
+                break
+            fi
+        done
+        mod=/sys/module/wlan_drv_gen4m_6873
+        if [ -r "$mod/initstate" ]; then echo "WIFI module state=$(cat "$mod/initstate")"; fi
+        if [ -L /sys/bus/platform/devices/18000000.wifi/driver ]; then echo 'WIFI AXI bound'; fi
+        if grep -qx wlan /sys/class/rfkill/*/type; then echo 'WIFI rfkill registered'; fi
+        for pid in $(pidof insmod modprobe ip bash dd mtk_wmtd mtk_wmtd_worker wcn_launcher btif_rxd); do
+            [ -e "/proc/$pid/wchan" ] || continue
+            task=$(cat "/proc/$pid/comm")
+            case "$task" in insmod|modprobe|ip|bash|dd|mtk_wmtd|mtk_wmtd_worker|wcn_launcher|btif_rxd) ;; *) continue ;; esac
+            echo "WIFI $task wait=$(cat "/proc/$pid/wchan" | tr -cd 'A-Za-z0-9_')"
+            if [ -r "/proc/$pid/stack" ]; then
+                sed -nE "s/^.*\] ([A-Za-z0-9_]+)\+.*/WIFI $task stack \1/p" "/proc/$pid/stack" | head -n 24
+            fi
+        done
+        dmesg | awk '
+            /Oops:|Unable to handle kernel|kernel BUG|Internal error:|Call trace:/ {left=45}
+            /Unable to handle kernel/ {print "WIFI kernel exception"}
+            /pc :|lr :|pc  :|lr  :/ {left=32}
+            /\[WMT|\[WLAN|wcn-launcher|consys/ {
+                for (i=1;i<=NF;i++) if ($i ~ /^(mtk_wcn_|wmt_|consys_|osal_|stp_|btif_)[a-z0-9A-Z_]+[:(]/) {
+                    split($i,f,"[:(]")
+                    print "WIFI stage " f[1]
+                    break
+                }
+            }
+            left>0 {
+                left--
+                for (i=1; i<=NF; i++) if ($i ~ /^[a-zA-Z_][a-zA-Z0-9_]+\+0x[0-9a-f]+\//) {
+                    split($i,parts,"/")
+                    print "WIFI trace " parts[1]
+                }
+            }' | tail -n 55
+        [ ! -e /sys/class/net/wlan0 ] || exit 0
+    fi
+    sleep 2
+done

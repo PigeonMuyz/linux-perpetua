@@ -3,14 +3,22 @@
  * The 7.2.12 Atom patch series provides the shared MT6873 IP, FocalTech
  * driver, S6E8FC01 DSI, Panfrost power domains and thermal trip points.
  */
+#ifdef BOMB_MCUPM
+/* DVFSP tables match the Pro DTB. Leave CPU rails with the firmware.
+ * LVTS passive cooling starts at 70 C, GPU stays at the firmware point. */
+#include "mt6873-xiaomi-atom-gpu3-cpu-init-nopmic.dts"
+#else
 #include "mt6873-xiaomi-atom-gpu-cma512-opp-thermal-protection-test.dts"
+#endif
 
 /* LK supplies mblocks and physical RAM. Discard the Atom/U-Boot 6 GiB
  * snapshot, its high CMA area, battery profile and GPU frequency table. */
 /delete-node/ &{/reserved-memory};
 /delete-node/ &{/battery-monitor};
+#ifndef BOMB_MCUPM
 /delete-node/ &{/gpu-opp-table};
 &{/gpu@13000000} { /delete-property/ operating-points-v2; };
+#endif
 
 &usb {
 	dr_mode = "peripheral";

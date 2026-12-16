@@ -1,0 +1,117 @@
+--- a/connectivity/wlan/core/gen4m/os/linux/hif/axi/axi.c
++++ b/connectivity/wlan/core/gen4m/os/linux/hif/axi/axi.c
+@@ -86,6 +86,7 @@
+ #endif
+ #include <linux/of_device.h>
+ #include <linux/of_reserved_mem.h>
++#include <linux/sizes.h>
+ 
+ #include "mt66xx_reg.h"
+ 
+@@ -193,7 +194,7 @@
+  *******************************************************************************
+  */
+ #if AXI_CFG_PREALLOC_MEMORY_BUFFER
+-static int _init_resv_mem(struct platform_device *pdev);
++static bool axiGetRsvMemSizeRsvedByKernel(struct platform_device *pdev);
+ 
+ static void axiAllocTxDesc(struct GL_HIF_INFO *prHifInfo,
+ 			   struct RTMP_DMABUF *prDescRing,
+@@ -447,9 +448,8 @@
+ 	prChipInfo = prDriverData->chip_info;
+ 
+ #if AXI_CFG_PREALLOC_MEMORY_BUFFER
+-	ret = _init_resv_mem(pdev);
+-	if (ret)
+-		goto exit;
++	if (!axiGetRsvMemSizeRsvedByKernel(pdev))
++		return -EINVAL;
+ 	ret = of_reserved_mem_device_init(&pdev->dev);
+ 	if (ret) {
+ 		DBGLOG(INIT, ERROR, "of_reserved_mem_device_init failed(%d).\n",
+@@ -556,30 +556,23 @@
+ #if AXI_CFG_PREALLOC_MEMORY_BUFFER
+ static bool axiGetRsvMemSizeRsvedByKernel(struct platform_device *pdev)
+ {
+-#ifdef CONFIG_OF
+-	int ret = 0;
+ 	struct device_node *np;
+-
++	struct reserved_mem *rmem;
++
++	/* Use the pool Linux actually allocated, never an LK size hint. */
+ 	np = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
+-	if (!np) {
+-		DBGLOG(INIT, ERROR, "can NOT find memory-region.\n");
++	if (!np)
+ 		return false;
+-	}
+-
+-	ret = of_property_read_u64_array(np, "size", &gWifiRsvMemSize, 1);
+-	if (ret != 0)
+-		DBGLOG(INIT, ERROR, "get rsrv mem size failed(%d).\n", ret);
+-	else
+-		DBGLOG(INIT, INFO, "gWifiRsvMemSize: 0x%x\n", gWifiRsvMemSize);
+-
++	rmem = of_property_read_bool(np, "no-map") ? of_reserved_mem_lookup(np) : NULL;
+ 	of_node_put(np);
+-	if (ret != 0)
++	if (!rmem || rmem->size != SZ_4M + SZ_2M ||
++	    !IS_ALIGNED(rmem->base, SZ_16M) || rmem->base < 0x40000000ULL ||
++	    rmem->base > 0xc0000000ULL - SZ_4M - SZ_2M) {
++		DBGLOG(INIT, ERROR, "invalid AXI DMA reserved memory.\n");
+ 		return false;
+-	else
+-		return true;
+-#else
+-	return false;
+-#endif
++	}
++	gWifiRsvMemSize = rmem->size;
++	return true;
+ }
+ 
+ static bool axiAllocRsvMem(uint32_t u4Size, struct HIF_MEM *prMem)
+@@ -730,42 +723,6 @@
+ 			wifi_rsrv_mems[i].vir_base,
+ 			(dma_addr_t) wifi_rsrv_mems[i].phy_base);
+ 	}
+-}
+-
+-static int _init_resv_mem(struct platform_device *pdev)
+-{
+-#ifdef CONFIG_OF
+-	int ret = 0;
+-	struct device_node *node = NULL;
+-	unsigned int RsvMemSize;
+-
+-	node = pdev->dev.of_node;
+-	if (!node) {
+-		DBGLOG(INIT, ERROR, "WIFI-OF: get wifi device node fail\n");
+-		of_node_put(node);
+-		return false;
+-	}
+-
+-	if (axiGetRsvMemSizeRsvedByKernel(pdev) == false) {
+-		ret = of_property_read_u32(node, "emi-size", &RsvMemSize);
+-		if (ret != 0)
+-			DBGLOG(INIT, ERROR,
+-				"MPU-in-lk get rsrv mem size failed(%d).\n",
+-				ret);
+-		else {
+-			gWifiRsvMemSize = (unsigned long long) RsvMemSize;
+-			DBGLOG(INIT, INFO, "MPU-in-lk gWifiRsvMemSize: 0x%x\n",
+-				gWifiRsvMemSize);
+-		}
+-	}
+-
+-	of_node_put(node);
+-
+-	return ret;
+-#else
+-	DBGLOG(INIT, ERROR, "kernel option CONFIG_OF not enabled.\n");
+-	return -1;
+-#endif
+ }
+ 
+ #endif /* AXI_CFG_PREALLOC_MEMORY_BUFFER */

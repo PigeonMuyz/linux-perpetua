@@ -1,0 +1,55 @@
+--- a/connectivity/wlan/core/gen4m/Makefile
++++ b/connectivity/wlan/core/gen4m/Makefile
+@@ -58,6 +58,13 @@
+ # '-D' and '-U' options are processed in the order they are given on the command line.
+ # All '-imacros file' and '-include file' options are processed after all '-D' and '-U' options.
+ ccflags-y += $(WLAN_CHIP_LIST)
++
++# On bomb, let cfg80211 apply the signed regulatory database. Keep single
++# SKU enabled so the firmware receives the channels allowed by the kernel.
++ifneq ($(CONFIG_CFG80211_REQUIRE_SIGNED_REGDB),y)
++$(error The bomb WLAN driver requires signed cfg80211 regulatory data)
++endif
++ccflags-y += -DCFG_SUPPORT_SINGLE_SKU_LOCAL_DB=0
+ 
+ ifeq ($(MTK_COMBO_CHIP),)
+ MTK_COMBO_CHIP = MT6632
+--- a/connectivity/wlan/core/gen4m/os/linux/gl_cfg80211.c
++++ b/connectivity/wlan/core/gen4m/os/linux/gl_cfg80211.c
+@@ -5924,6 +5924,7 @@
+ }
+ 
+ 
++#if (CFG_SUPPORT_SINGLE_SKU_LOCAL_DB == 1)
+ void
+ mtk_apply_custom_regulatory(IN struct wiphy *pWiphy,
+ 			    IN const struct ieee80211_regdomain *pRegdom)
+@@ -5952,6 +5953,7 @@
+ 	/* update to kernel */
+ 	wiphy_apply_custom_regulatory(pWiphy, pRegdom);
+ }
++#endif
+ 
+ void
+ mtk_reg_notify(IN struct wiphy *pWiphy,
+@@ -6092,8 +6094,11 @@
+ 	       rlmDomainGetCountryCode());
+ 
+ 	/*
+-	 * Check if using customized regulatory rule
++	 * Linux 7.2 invokes reg_notifier under RTNL. Calling
++	 * wiphy_apply_custom_regulatory() here would acquire RTNL again.
++	 * In cfg80211 mode consume its channel restrictions unchanged.
+ 	 */
++#if (CFG_SUPPORT_SINGLE_SKU_LOCAL_DB == 1)
+ 	if (rlmDomainIsUsingLocalRegDomainDataBase()) {
+ 		const struct ieee80211_regdomain *pRegdom;
+ 		u32 country_code = rlmDomainGetCountryCode();
+@@ -6117,6 +6122,7 @@
+ 
+ 		mtk_apply_custom_regulatory(pWiphy, pRegdom);
+ 	}
++#endif
+ 
+ 	/*
+ 	 * Parsing channels

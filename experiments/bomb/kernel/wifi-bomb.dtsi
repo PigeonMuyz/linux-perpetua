@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Redmi 10X Pro (bomb) MT6873 connectivity for the built-in UFS tree.
+ * Based on atom's mt6873-xiaomi-atom-gpu3-cpu1-wifi.dts. Resources and
+ * memory constraints were checked against the merged bomb DTB and DTBO.
+ */
+#include <dt-bindings/clock/mt6873-clk.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+/* Allocate after the LK handoff has excluded all firmware reservations.
+ * The WMT driver looks up its pool by phandle. The AXI WLAN driver also
+ * reads the size property and needs a coherent shared DMA pool.
+ */
+&reserved_memory {
+	consys_mem: consys-reserve-memory {
+		compatible = "mediatek,consys-reserve-memory";
+		no-map;
+		size = <0 0x400000>;
+		alignment = <0 0x1000000>;
+		alloc-ranges = <0 0x40000000 0 0x80000000>;
+	};
+
+	wifi_mem: wifi-reserve-memory {
+		compatible = "shared-dma-pool";
+		no-map;
+		size = <0 0x600000>;
+		alignment = <0 0x1000000>;
+		alloc-ranges = <0 0x40000000 0 0x80000000>;
+	};
+};
+
+&pmic {
+	regulators {
+		mt6359_vcn18_ldo_reg: ldo_vcn18 {
+			regulator-name = "vcn18";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-enable-ramp-delay = <240>;
+		};
+
+		mt6359_vcn13_ldo_reg: ldo_vcn13 {
+			regulator-name = "vcn13";
+			regulator-min-microvolt = <900000>;
+			regulator-max-microvolt = <1300000>;
+			regulator-enable-ramp-delay = <240>;
+		};
+
+		/* Linux 7.2's MT6359 driver combines the BT and Wi-Fi
+		 * enable bits for each shared VCN33 output.
+		 */
+		mt6359_vcn33_1_ldo_reg: ldo_vcn33_1 {
+			regulator-name = "vcn33_1";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <3500000>;
+			regulator-enable-ramp-delay = <240>;
+		};
+
+		mt6359_vcn33_2_ldo_reg: ldo_vcn33_2 {
+			regulator-name = "vcn33_2";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <3500000>;
+			regulator-enable-ramp-delay = <240>;
+		};
+	};
+};
+
+/* The common-kernel WMT path uses runtime PM for the stock "conn" gate. */
+&{/spm-syscon@10006000} {
+	conn_domains: connectivity-power-controller {
+		compatible = "mediatek,mt6873-conn-power-controller";
+		#power-domain-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		power-domain@0 {
+			reg = <0>;
+			mediatek,infracfg = <&infracfg_ao>;
+			#power-domain-cells = <0>;
+		};
+	};
+};
+
+/ {
+	/* BTIF transports WMT commands even when only WLAN is in use. */
+	btif@1100c000 {
+		compatible = "mediatek,btif";
+		reg = <0 0x1100c000 0 0x1000>,
+		      <0 0x10217d80 0 0x80>,
+		      <0 0x10217e00 0 0x80>;
+		interrupts = <GIC_SPI 158 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 152 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&infracfg_ao INFRACFG_AO_BTIF_CG>,
+			 <&infracfg_ao INFRACFG_AO_AP_DMA_CG>;
+		clock-names = "btifc", "apdmac";
+	};
+
+	wifi@18000000 {
+		compatible = "mediatek,wifi";
+		reg = <0 0x18000000 0 0x100000>;
+		interrupts = <GIC_SPI 376 IRQ_TYPE_LEVEL_HIGH>;
+		memory-region = <&wifi_mem>;
+	};
+
+	consys@18002000 {
+		compatible = "mediatek,mt6873-consys";
+		/* WMT maps the resources by index in this order. */
+		reg = <0 0x18002000 0 0x1000>,
+		      <0 0x10007000 0 0x100>,
+		      <0 0x10001000 0 0x1000>,
+		      <0 0x10006000 0 0x1000>,
+		      <0 0x18007000 0 0x1000>,
+		      <0 0x180b1000 0 0x1000>,
+		      <0 0x180a3000 0 0x1000>,
+		      <0 0x180a5000 0 0x800>,
+		      <0 0x180c1000 0 0x1000>,
+		      <0 0x18004000 0 0x1000>,
+		      <0 0x1024c000 0 0x40>,
+		      <0 0x10003000 0 0x1000>;
+		interrupts = <GIC_SPI 377 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 378 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&infracfg_ao INFRACFG_AO_CCIF4_AP_CG>;
+		clock-names = "ccif";
+		power-domains = <&conn_domains 0>;
+		memory-region = <&consys_mem>;
+		pmic = <&pmic>;
+		vcn18-supply = <&mt6359_vcn18_ldo_reg>;
+		vcn13-supply = <&mt6359_vcn13_ldo_reg>;
+		vcn33_1_bt-supply = <&mt6359_vcn33_1_ldo_reg>;
+		vcn33_1_wifi-supply = <&mt6359_vcn33_1_ldo_reg>;
+		vcn33_2_wifi-supply = <&mt6359_vcn33_2_ldo_reg>;
+	};
+};

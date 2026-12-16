@@ -13,7 +13,7 @@ def digest(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream,'sha256').hexdigest()
 
-def ramdisk(root, ufs=False, reboot=False, state=False):
+def ramdisk(root, ufs=False, reboot=False, state=False, wifi=False, profile=False, replay=False):
     records=[]
     def add(name,mode,data=b'',rdev=(0,0)):
         label=name.encode()+b'\0'
@@ -29,7 +29,37 @@ def ramdisk(root, ufs=False, reboot=False, state=False):
     service='ufs-status.service' if ufs else 'bomb-status.service'
     add('bomb-status.service',0o100644,(p/'initramfs'/service).read_bytes())
     if ufs:
-        add('ufs-status',0o100700,(p/'initramfs/ufs-status').read_bytes())
+        for name in ('ufs-status','ufs-cpu','ufs-gpu','ufs-wireless-status'):
+            add(name,0o100644 if name.endswith('.service') else 0o100700,(p/'initramfs'/name).read_bytes())
+        if replay:
+            add('replay-carrier-journal',0o100400)
+        if profile:
+            add('render-profile',0o100400)
+        if wifi:
+            if profile:
+                add('ufs-wifi-debug',0o100700,(p/'initramfs/ufs-wifi-debug').read_bytes())
+            add('ufs-wifi',0o100700,(p/'initramfs/ufs-wifi').read_bytes())
+            add('ufs-wifi.service',0o100644,(p/'initramfs/ufs-wifi.service').read_bytes())
+            # Built-in cfg80211 requests the signed database before switch_root.
+            for dirname in ('lib','lib/firmware'):
+                add(dirname,stat.S_IFDIR|0o755)
+            for f,expected in (
+                ('regulatory.db','7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641'),
+                ('regulatory.db.p7s','50332f0db09b8bcc719235ec4985c27377f2cc2f42abb7b5dcf951866c5a888a')):
+                data=(build/f).read_bytes()
+                if hashlib.sha256(data).hexdigest()!=expected: raise ValueError(f)
+                add('lib/firmware/'+f,0o100644,data)
+            mods=build/'wifi-modules'
+            release=(mods/'kernel.release').read_bytes()
+            if release!=b'7.2.12-denial-bomb\n': raise ValueError('wrong Wi-Fi module release')
+            add('wifi-modules',stat.S_IFDIR|0o700)
+            add('wifi-modules/kernel.release',0o100600,release)
+            for name in ('btif_drv','connadp','wmt_drv','wmt_chrdev_wifi','wlan_drv_gen4m_6873'):
+                blob=(mods/(name+'.ko')).read_bytes()
+                if (blob[:6]!=b'\x7fELF\x02\x01' or blob[16:20]!=b'\x01\x00\xb7\x00' or
+                        b'vermagic='+release.strip()+b' ' not in blob or b'name='+name.encode()+b'\x00' not in blob):
+                    raise ValueError('wrong Wi-Fi module: '+name)
+                add('wifi-modules/'+name+'.ko',0o100600,blob)
         if state:
             binary=(build/'bomb-shutdown').read_bytes()
             if binary[:4]!=b'\x7fELF' or binary[18:20]!=b'\xb7\0':
@@ -66,10 +96,16 @@ def main():
     group.add_argument('--ufs-boot-test',action='store_true')
     parser.add_argument('--signed-reboot',action='store_true')
     parser.add_argument('--state-image',action='store_true')
+    parser.add_argument('--wifi',action='store_true')
+    parser.add_argument('--render-profile',action='store_true')
+    parser.add_argument('--replay-carrier-journal',action='store_true',
+                        help='maintenance boot for the previously checked bomb ext4 carrier only')
     args=parser.parse_args()
+    if args.replay_carrier_journal and not (args.state_image and args.ufs_recovery):
+        parser.error('journal maintenance requires the UFS state recovery image')
     ufs=args.ufs_recovery or args.ufs_boot_test
     handoff=ufs or args.handoff
-    if (args.signed_reboot or args.state_image) and not ufs:
+    if (args.signed_reboot or args.state_image or args.wifi or args.render_profile) and not ufs:
         parser.error('these options require UFS')
     kernel=(build/('Image.ufs.gz' if ufs else 'Image.handoff.gz' if handoff else 'Image.gz')).read_bytes()
     raw=gzip.decompress(kernel)
@@ -80,7 +116,9 @@ def main():
     config=gzip.decompress(raw[begin:raw.index(b'IKCFG_ED',begin)]).splitlines()
     if b'CONFIG_RELOCATABLE=y' not in config:
         raise ValueError('LK load address 0x40080000 requires a relocatable kernel')
-    rd=ramdisk(root,ufs,args.signed_reboot,args.state_image)
+    if args.wifi and not {b'CONFIG_CFG80211=y',b'CONFIG_MODULES=y'}.issubset(config):
+        raise ValueError('Wi-Fi requires built-in cfg80211 and module support')
+    rd=ramdisk(root,ufs,args.signed_reboot,args.state_image,args.wifi,args.render_profile,args.replay_carrier_journal)
     dt=(build/'mt6873-xiaomi-bomb.dtb').read_bytes()
     if struct.unpack_from('>II',dt)!=(0xd00dfeed,len(dt)) or b'xiaomi,bomb\0' not in dt:
         raise ValueError('dtb')

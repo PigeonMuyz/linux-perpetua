@@ -1,0 +1,122 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Read only this handset's original firmware and calibration, never its profiles.
+set -euo pipefail
+export LC_ALL=C
+umask 077
+cd /run/bomb
+stage=starting
+note() { stage=$1; printf 'WIFI %s\n' "$*" >>wifi-status; }
+stop() { note "unavailable:$1"; exit 1; }
+part() {
+    local -a hits
+    mapfile -t hits < <(grep -lx "PARTNAME=$1" /sys/class/block/*/uevent)
+    [[ ${#hits[@]} = 1 ]] || return 1
+    local path=${hits[0]%/uevent}
+    [[ -f $path/partition && $(cat "$path/ro") = 1 && -b /dev/${path##*/} ]] || return 1
+    echo /dev/"${path##*/}"
+}
+# Only accept the expected un-slotted, single linear extent on this model.
+u32() { od -An -tu4 -j "$1" -N4 "$super" | tr -d ' '; }
+u64() { od -An -tu8 -j "$1" -N8 "$super" | tr -d ' '; }
+layout() {
+    local b=12288 h t p n q e m a i x y
+    [[ $(blockdev --getsize64 "$super") = 9126805504 &&
+       $(u32 4096) = $((0x616c4467)) && $(u32 "$b") = $((0x414c5030)) ]] || return 1
+    h=$(u32 $((b+8))); t=$(u32 $((b+44)))
+    p=$(u32 $((b+80))); n=$(u32 $((b+84))); q=$(u32 $((b+88)))
+    e=$(u32 $((b+92))); m=$(u32 $((b+96))); a=$(u32 $((b+100)))
+    (( (h==128 || h==256) && t<=65536 && n>0 && n<=64 && m>0 && m<=1024 &&
+       q==52 && a==24 && p+n*q<=t && e+m*a<=t )) || return 1
+    for ((i=0;i<n;i++)); do
+        x=$((b+h+p+i*q))
+        [[ $(dd if="$super" bs=1 skip="$x" count=36 status=none | tr -d '\000') = vendor ]] || continue
+        i=$(u32 $((x+40)))
+        (( i<m )) && [[ $(u32 $((x+44))) = 1 ]] || return 1
+        y=$((b+h+e+i*a))
+        [[ $(u64 "$y") = 2881152 && $(u32 $((y+8))) = 0 &&
+           $(u64 $((y+12))) = 3564544 && $(u32 $((y+20))) = 0 ]]
+        return
+    done
+    return 1
+}
+loop=
+cleanup() {
+    local rc=$?
+    if ((rc)); then printf 'WIFI stopped at %s\n' "$stage" >>wifi-status; fi
+    umount /run/bomb/wifi-mnt 2>/dev/null || :
+    if [[ -n $loop ]]; then losetup -d "$loop" || :; fi
+    rm -f /run/bomb/wifi-cal
+}
+trap cleanup EXIT
+note waiting-for-session
+for _ in {1..45}; do
+    [[ -z $(find /run/user -mindepth 2 -maxdepth 2 -type s -name 'wayland-*' -print -quit 2>/dev/null) ]] || break
+    sleep 1
+done
+[[ -n $(find /run/user -mindepth 2 -maxdepth 2 -type s -name 'wayland-*' -print -quit 2>/dev/null) ]] || stop no-session
+sleep 10
+note inventory
+super=$(part super) || stop super
+nv=$(part nvdata) || stop nvdata
+layout || stop layout
+note vendor-layout-ok
+mkdir wifi-mnt wifi-fw
+loop=$(losetup --read-only --find --show --offset $((3564544*512)) --sizelimit $((2881152*512)) "$super")
+mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$loop" wifi-mnt
+[[ -d wifi-mnt/firmware && ! -L wifi-mnt/firmware ]] || stop firmware-directory
+for f in WIFI_RAM_CODE_soc2_0_3b_1.bin soc2_0_{patch_mcu,ram_mcu,ram_wifi,ram_bt}_3b_1_hdr.bin WMT_SOC.cfg BT_FW.cfg; do
+    file=wifi-mnt/firmware/$f
+    if [[ $f = BT_FW.cfg && ! -e $file ]]; then continue; fi
+    [[ -f $file && -s $file && ! -L $file && $(stat -c %s "$file") -le 8388608 ]] || stop "$f"
+    cp "$file" wifi-fw/
+done
+umount wifi-mnt
+losetup -d "$loop"
+loop=
+note firmware-ok
+mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$nv" wifi-mnt
+cal=wifi-mnt/APCFG/APRDEB/WIFI
+[[ -f $cal && ! -L wifi-mnt/APCFG && ! -L wifi-mnt/APCFG/APRDEB && ! -L $cal ]] || stop calibration-file
+size=$(stat -c %s "$cal")
+note "calibration-bytes=$size"
+[[ $size = 2050 ]] || stop calibration-size
+if [[ -d wifi-modules ]]; then
+    { printf 'WR-BUF:NVRAM'; cat "$cal"; } >wifi-cal
+fi
+umount wifi-mnt
+note inventory-ok
+[[ -d wifi-modules ]] || exit 0
+[[ $(cat wifi-modules/kernel.release) = "$(uname -r)" ]] || stop module-release
+[[ $(stat -c %s wifi-cal) = 2062 ]] || stop buffer-length
+fwpath=/sys/module/firmware_class/parameters/path
+[[ -w $fwpath && -z $(cat "$fwpath") ]] || stop firmware-class
+printf %s /run/bomb/wifi-fw >"$fwpath"
+load() {
+    note "loading=$1"
+    insmod "wifi-modules/$1.ko" || stop "module-$1"
+}
+for name in btif_drv connadp wmt_drv; do load "$name"; done
+for _ in {1..30}; do
+    if [[ -L /sys/bus/platform/devices/18002000.consys/driver ]] &&
+        grep -q -x wcn_launcher /proc/[0-9]*/comm 2>/dev/null; then break; fi
+    sleep 0.2
+done
+[[ -L /sys/bus/platform/devices/18002000.consys/driver ]] || stop consys
+grep -qx wcn_launcher /proc/[0-9]*/comm 2>/dev/null || stop launcher
+note launcher-ready
+load wmt_chrdev_wifi
+load wlan_drv_gen4m_6873
+for _ in {1..25}; do [[ ! -c /dev/wmtWifi ]] || break; sleep 0.2; done
+[[ -c /dev/wmtWifi ]] || stop wmtWifi
+# One write to the driver's RAM buffer, never to the nvdata partition.
+note calibration
+dd if=wifi-cal of=/dev/wmtWifi bs=2062 count=1 status=none || stop calibration
+dbg=/proc/net/wlan/dbgLevel
+if [[ -w $dbg ]]; then echo 0xFF:0x03 >"$dbg"; fi
+note power-on
+/bin/sh -c 'printf 1 >/dev/wmtWifi' || stop "power-$?"
+for _ in {1..50}; do [[ ! -e /sys/class/net/wlan0 ]] || break; sleep 0.2; done
+[[ -e /sys/class/net/wlan0 ]] || stop interface
+if [[ -w $dbg ]]; then echo 0xFF:0x03 >"$dbg"; fi
+note wlan0-ready

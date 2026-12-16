@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# One short task per CPU proves actual scheduling, without a stress test.
+export LC_ALL=C
+cpu=/sys/devices/system/cpu
+if [ "$1" = start ]; then
+    echo "CPU possible=$(cat "$cpu/possible") present=$(cat "$cpu/present") online=$(cat "$cpu/online")"
+    echo "CPU capacity=$(cat "$cpu"/cpu[0-7]/cpu_capacity 2>/dev/null | paste -sd, -)"
+    echo "CPU scheduled=$(for id in 0 1 2 3 4 5 6 7; do
+        # shellcheck disable=SC2016
+        taskset -c "$id" awk '{print $39}' /proc/self/stat 2>/dev/null
+    done | paste -sd, -)"
+    journalctl -b -k -q -o cat --no-pager | grep -Ei 'smp: Brought up|SMP: Total of|CPU[0-9]+: (failed|Booted secondary)|psci: (failed|PSCIv)|MCUPM (accepted|LVTS)|cpuhvfs.*INIT|cpufreq.*register driver' | cut -c1-150 | sed -E 's/ (csram=|base=).*//; s/^/CPU /'
+    for dev in /sys/class/thermal/cooling_device*; do
+        [ -r "$dev/type" ] && echo "THERMAL cooling=$(cat "$dev/type") max=$(cat "$dev/max_state")"
+    done
+fi
+for pid in $(pidof deniald); do
+    [ "$(readlink "/proc/$pid/exe")" = /usr/bin/deniald ] || continue
+    awk '/^Cpus_allowed_list:/ {n[$2]++} END { for (g in n) printf "CPU deniald mask=%s threads=%d\n",g,n[g] }' "/proc/$pid"/task/*/status 2>/dev/null
+done
+echo "CPU user+system ticks $(awk '/^cpu[0-9]+ / {printf "%s=%d ",$1,$2+$4}' /proc/stat)"
+for p in "$cpu"/cpufreq/policy*; do
+    [ -r "$p/scaling_driver" ] || { echo 'CPU no cpufreq policy'; break; }
+    echo "CPU ${p##*/} related=$(cat "$p/related_cpus") driver=$(cat "$p/scaling_driver") governor=$(cat "$p/scaling_governor") kHz=$(cat "$p/scaling_cur_freq") measured=$(cat "$p/cpuinfo_cur_freq" 2>/dev/null) min=$(cat "$p/scaling_min_freq") max=$(cat "$p/scaling_max_freq") transitions=$(cat "$p/stats/total_trans" 2>/dev/null)"
+done
+echo "THERMAL mC $(for z in /sys/class/thermal/thermal_zone*; do
+    [ -r "$z/temp" ] && printf '%s=%s ' "$(cat "$z/type")" "$(cat "$z/temp" 2>/dev/null)"
+done)"

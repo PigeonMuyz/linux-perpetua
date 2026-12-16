@@ -100,13 +100,20 @@ losetup -r /dev/loop0 "$file" || stop loop
 mount -t squashfs -o ro /dev/loop0 /run/bomb/lower || stop squashfs
 base=/run/bomb
 persist=no
+replay=no
 if [ -x /bomb-shutdown ]; then
-    # Do not replay Android's journal after a hard reset. Only a system
+    # By default skip a dirty journal after a hard reset. Only a system
     # verified against the digest above may be used for a volatile boot.
     flags=$(od -An -tu4 -j1120 -N4 "$dev" | tr -d ' ')
     clean=$(od -An -tu2 -j1082 -N2 "$dev" | tr -d ' ')
     if [ -n "$flags" ] && [ "$clean" = 1 ] && [ $((flags & 4)) = 0 ]; then
         persist=yes
+    elif [ -f /replay-carrier-journal ] && [ "$flags" = 65606 ] && [ "$clean" = 1 ] &&
+         [ "$(od -An -tu4 -j1428 -N4 "$dev" | tr -d ' ')" = 0 ]; then
+        # Explicit maintenance build, only on the previously checked carrier
+        # with needs_recovery as the only difference from the clean geometry.
+        persist=yes
+        replay=yes
     else
         echo 'STATE volatile userdata requires a filesystem check' >/run/bomb/state-status
         log 'Read-only rescue. Changes will not persist. Check userdata in OrangeFox.'
@@ -133,6 +140,18 @@ if [ "$persist" = yes ]; then
         [ "$part" = "$dev" ] || blockdev --setro "$part" || stop protect
     done
     blockdev --setrw "$dev" || stop unlock
+    if [ "${replay:-no}" = yes ]; then
+        # A normal ext4 read-only mount replays its internal journal before
+        # exposing the volume. No fsck force, superblock edits or new files.
+        log 'Checking the carrier journal with ext4.'
+        mount -t ext4 -o ro,nosuid,nodev,noexec "$dev" /run/bomb/media || stop journal-mount
+        check_state || stop journal-state
+        umount /run/bomb/media || stop journal-unmount
+        sync
+        [ "$(od -An -tu4 -j1120 -N4 "$dev" | tr -d ' ')" = 65602 ] || stop journal-pending
+        [ "$(od -An -tu2 -j1082 -N2 "$dev" | tr -d ' ')" = 1 ] || stop journal-status
+        [ "$(od -An -tu4 -j1428 -N4 "$dev" | tr -d ' ')" = 0 ] || stop journal-errors
+    fi
     mount -t ext4 -o rw,nosuid,nodev,noexec,noatime "$dev" /run/bomb/media || stop state-media
     check_state || stop state-recheck
     base=/run/bomb/state
@@ -152,6 +171,13 @@ if [ "$persist" = yes ]; then
         echo 'bomb-state-v1' >"$base/boot-tested" || stop state-test
         sync
     fi
+    if [ "${replay:-no}" = yes ]; then
+        echo 'STATE ext4 journal replay complete, clean carrier, no recorded errors' >>/run/bomb/state-status
+    fi
+    # A count proves that local settings predate this session. Do not
+    # send home directory names, profile names or contents to the host.
+    count=$(find "$base/upper/home" -maxdepth 6 -type f -path '*/.config/denial/settings.json' -size +0c 2>/dev/null | wc -l)
+    echo "STATE existing user settings files=$count" >>/run/bomb/state-status
     log 'Persistent overlay mounted.'
 fi
 mount -t overlay -o "lowerdir=/run/bomb/lower,upperdir=$base/upper,workdir=$base/work" overlay /newroot || stop overlay
@@ -167,7 +193,15 @@ if [ -f /reboot.pub ]; then
     cp /ufs-reboot.service "$units/" || stop reboot-unit
     ln -s ../ufs-reboot.service "$units/multi-user.target.wants/ufs-reboot.service" || stop reboot-link
 fi
-cp /ufs-status /run/bomb/ || stop diagnostics
+cp /ufs-status /ufs-cpu /ufs-gpu /ufs-wireless-status /run/bomb/ || stop diagnostics
+if [ -d /wifi-modules ]; then
+    cp -R /wifi-modules /ufs-wifi /run/bomb/ || stop wifi
+    if [ -f /ufs-wifi-debug ]; then cp /ufs-wifi-debug /run/bomb/ || stop wifi-debug; fi
+    mkdir -p /run/NetworkManager/conf.d || stop wifi-nm
+    printf '%s\n' '[keyfile]' 'unmanaged-devices=interface-name:ap0;interface-name:wlan1;interface-name:p2p0' >/run/NetworkManager/conf.d/90-bomb-wifi.conf
+    cp /ufs-wifi.service "$units/" || stop wifi-unit
+    ln -s ../ufs-wifi.service "$units/multi-user.target.wants/ufs-wifi.service" || stop wifi-link
+fi
 cp /bomb-status.service "$units/" || stop status
 ln -s ../bomb-status.service "$units/multi-user.target.wants/bomb-status.service" || stop link
 for _ in $(seq 1 8); do [ -c /dev/dri/renderD128 ] && break; sleep 1; done
@@ -178,6 +212,18 @@ fi
 # DHCP client on the cable for a computer that already shares its network.
 mkdir -p /run/systemd/network
 printf '%s\n' '[Match]' 'Name=usb0' '[Link]' 'RequiredForOnline=no' '[Network]' 'DHCP=ipv4' '[DHCPv4]' 'RouteMetric=2048' >/run/systemd/network/10-phone-usb.network
+# Leave app affinity alone. Tell Denial the known A76/A55 groups only after
+# verifying all eight CPUs came online on the Pro.
+if [ "$(cat /sys/devices/system/cpu/online)" = 0-7 ]; then
+    printf '%s\n' '[Service]' 'Environment=DENIAL_BIG_CPUS=4-7' 'Environment=DENIAL_LITTLE_CPUS=0-3' >"$units/denial.service.d/98-cpu-groups.conf"
+fi
+if [ -d /sys/devices/system/cpu/cpufreq/policy4 ] && [ -e /sys/class/thermal/cooling_device1 ]; then
+    printf '%s\n' '[Service]' 'Environment=DENIAL_UI_CPU_MIN=1024' >"$units/denial.service.d/99-frame-cpu.conf"
+fi
+if [ -f /render-profile ]; then
+    touch /run/bomb/render-profile
+    printf '%s\n' '[Service]' 'Environment=DENIAL_RENDER_AUDIT=1' >"$units/denial.service.d/97-render-audit.conf"
+fi
 log 'Launching Denial.'
 kill "$monitor" 2>/dev/null || :
 for m in dev sys proc run; do

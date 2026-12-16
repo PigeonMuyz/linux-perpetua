@@ -1,0 +1,105 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# One read-only sample in the running OS. Print only fixed labels and counters.
+# No access to the USB endpoint, no writes to debugfs, procfs or sysfs.
+export LC_ALL=C
+exec 2>/dev/null
+gpu=/sys/bus/platform/devices/13000000.gpu
+if [ ! -d "$gpu" ]; then
+    echo 'GPU device=missing'
+    exit 0
+fi
+
+number() {
+    value=
+    if [ -r "$1" ]; then read -r value <"$1"; fi
+    case "$value" in ''|*[!0-9]*) printf na ;; *) printf '%s' "$value" ;; esac
+}
+
+# On a fixed-clock board, Panfrost fdinfo may report 0 Hz and devfreq may
+# not exist. Report the clock mux and PLL separately when debugfs is mounted.
+clk=/sys/kernel/debug/clk
+freq=$gpu/devfreq/13000000.gpu
+echo "GPU devfreq_hz=$(number "$freq/cur_freq") mux_hz=$(number "$clk/mfg_pll_sel/clk_rate") pll_hz=$(number "$clk/mfgpll/clk_rate") ref_hz=$(number "$clk/mfg_ref_sel/clk_rate") profiling=$(number "$gpu/profiling")"
+# Do not sample gpu_busy_percentage; reading it resets the governor's counters.
+jobs=$(awk '
+    /panfrost-job/ {
+        for (i=2; i<=NF && $i ~ /^[0-9]+$/; i++) jobs += $i
+        seen=1
+    }
+    END { print seen ? sprintf("%.0f", jobs) : "na" }
+' /proc/interrupts)
+echo "GPU job_irqs=${jobs:-na} active_ms=$(number "$gpu/power/runtime_active_time") suspended_ms=$(number "$gpu/power/runtime_suspended_time")"
+
+# A render node alone does not prove submission. Deduplicate dup()ed DRM
+# handles by client ID. Engine times are cumulative estimates and may overlap.
+for comm in /proc/[0-9]*/comm; do
+    read -r name <"$comm" || continue
+    [ "$name" = deniald ] || continue
+    proc=${comm%/comm}
+    [ "$(readlink "$proc/exe")" = /usr/bin/deniald ] || continue
+    awk '
+        BEGIN {
+            for (i=1; i<ARGC; i++) {
+                file=ARGV[i]
+                driver=id=""
+                f=v=fc=vc=-1
+                while ((getline < file)>0) {
+                    if ($1=="drm-driver:") driver=$2
+                    if ($2 !~ /^[0-9]+$/) continue
+                    if ($1=="drm-client-id:") id=$2
+                    if ($1=="drm-engine-fragment:") f=$2
+                    if ($1=="drm-engine-vertex-tiler:") v=$2
+                    if ($1=="drm-cycles-fragment:") fc=$2
+                    if ($1=="drm-cycles-vertex-tiler:") vc=$2
+                }
+                close(file)
+                if (driver!="panfrost" || id=="" || seen[id]++) continue
+                clients++
+                if (f<0 || v<0 || fc<0 || vc<0) continue
+                profiled++
+                frag+=f; vert+=v; fragcycles+=fc; vertcycles+=vc
+            }
+            printf "GPU deniald panfrost_clients=%d profiled=%d", clients, profiled
+            if (profiled)
+                printf " frag_ns=%.0f vert_ns=%.0f frag_cycles=%.0f vert_cycles=%.0f", frag, vert, fragcycles, vertcycles
+            print ""
+            exit
+        }
+    ' "$proc"/fdinfo/[0-9]*
+    # Count llvmpipe workers, never print arbitrary thread names or paths.
+    awk 'BEGIN {
+        for (i=1; i<ARGC; i++) {
+            if ((getline name < ARGV[i])>0 && name ~ /^llvmpipe([ -]|$)/) workers++
+            close(ARGV[i])
+        }
+        printf "GPU deniald llvmpipe_workers=%d\n", workers
+        exit
+    }' "$proc"/task/*/comm
+done
+
+# Never forward raw journal messages, command lines or environment variables.
+journalctl -q -b -k -o cat --no-pager -g 'panfrost|13000000\.gpu' |
+    awk '{
+        line=tolower($0)
+        if (line !~ /-517/ && line ~ /fault|timeout|timed out|hang|reset|failed/) failures++
+    } END {if (NR) printf "GPU kernel_fault_or_reset_lines=%d\n", failures}'
+journalctl -q -b -t deniald -t denial-session -o cat --no-pager -n 500 |
+    awk '
+        /Using the Impeller rendering backend \(OpenGLES\)/ {impeller=1}
+        /verified scene EGL device identity/ && /\/dev\/dri\/renderD128/ {verified=1}
+        /testing initial atomic scanout state/ && /render_device=\/dev\/dri\/renderD128/ {render=1}
+        /deniald::render_audit/ && /source="(embedder|output_scheduler)"/ {
+            tag=($0 ~ /source="embedder"/ ? "raster" : "output")
+            line=""
+            for (i=1; i<=NF; i++)
+                if ($i ~ /^(interval_ms|presented_outputs|gpu_render_samples|gpu_frame_p95_us|raster_transaction_p95_us|physical_presentations|missed_vblanks|presentation_interval_p50_us|presentation_interval_p95_us)=[0-9]+([.][0-9]+)?$/)
+                    line=line " " $i
+            if (line!="") last[tag]=line
+        }
+        END {
+            if (impeller) print "GPU session=impeller_gles"
+            if (verified) print "GPU egl_verified=renderD128"
+            if (render) print "GPU scene_target=renderD128"
+            for (tag in last) print "GPU " tag last[tag]
+        }'

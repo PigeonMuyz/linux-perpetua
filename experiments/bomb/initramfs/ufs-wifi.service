@@ -1,0 +1,11 @@
+[Unit]
+Description=Start MT6873 Wi-Fi using the local firmware and per-device calibration
+After=systemd-udevd.service local-fs.target NetworkManager.service
+ConditionPathExists=/run/bomb/ufs-wifi
+
+[Service]
+Type=simple
+RemainAfterExit=yes
+ExecStart=/bin/bash /run/bomb/ufs-wifi
+PrivateMounts=yes
+TimeoutStopSec=8s

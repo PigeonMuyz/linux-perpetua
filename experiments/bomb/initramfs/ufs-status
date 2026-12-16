@@ -4,12 +4,14 @@
 export LC_ALL=C SYSTEMD_COLORS=0 SYSTEMD_PAGER=cat
 exec </dev/null >/dev/ttyGS0
 echo 'BOMB-DIAG/1 BEGIN'
+if [ -f /run/bomb/ufs-wifi-debug ]; then
+    /bin/sh /run/bomb/ufs-wifi-debug &
+fi
 info() {
     echo "SYSTEM $(uname -r) cpu=$(cat /sys/devices/system/cpu/online) state=$(systemctl is-system-running)"
     [ ! -f /run/bomb/state-status ] || cat /run/bomb/state-status
     echo "NET devices $(ls /sys/class/net | tr '\n' ' ')"
     echo "NET NetworkManager $(systemctl is-active NetworkManager) networkd $(systemctl is-active systemd-networkd)"
-    if ip -4 -o address show dev usb0 2>/dev/null | grep -q 'scope global'; then echo 'NET usb0 ipv4 assigned'; fi
     echo "DRM $(ls /dev/dri | tr '\n' ' ')"
     for dev in /sys/class/drm/card[0-9] /sys/class/drm/renderD*; do
         [ -d "$dev" ] || continue
@@ -38,11 +40,28 @@ detail() {
     journalctl -q -b -o cat -n 120 --no-pager -t deniald -t denial-session -t systemd-coredump | grep -Ei 'drm|gbm|gpu|gles|egl|renderer|flutter|fatal|panic|deniald|error|failed|assertion|aborted|mali|panfrost|denial-session' | grep -ivE 'password|token|serialno|credential|authorization|cookie|androidboot' | tail -n 32 | cut -c1-310 | sed 's/^/SESSION /'
     systemctl --failed --plain --no-legend --no-pager | awk '{print "FAILED " $1}' | head -n 10
 }
+prof=/sys/bus/platform/devices/13000000.gpu/profiling
+restore() {
+    if [ "$changed" = 1 ]; then echo 0 >"$prof"; changed=0; fi
+}
+changed=0
+trap restore EXIT
+trap 'exit 0' INT TERM
+if [ -e /run/bomb/render-profile ] && [ -r "$prof" ] && [ "$(cat "$prof")" = 0 ] && echo 1 >"$prof"; then changed=1; fi
 info
+/bin/sh /run/bomb/ufs-cpu start
 prior=unknown
 alive=0
 for i in $(seq 1 80); do
     state=$(systemctl is-active denial.service)
+    if [ -r /run/bomb/wifi-status ]; then tail -n 12 /run/bomb/wifi-status; fi
+    case "$i" in
+        1|2|4|6|9|12|15|18|21|24|30|36|42|50|60|70|79)
+            /bin/sh /run/bomb/ufs-cpu sample
+            /bin/sh /run/bomb/ufs-gpu
+            if [ -d /run/bomb/wifi-modules ]; then /bin/sh /run/bomb/ufs-wireless-status; fi ;;
+    esac
+    [ "$i" -ne 12 ] || restore
     if [ "$state" != "$prior" ] || [ $((i % 6)) = 0 ]; then
         echo "DENIAL $state"
         detail

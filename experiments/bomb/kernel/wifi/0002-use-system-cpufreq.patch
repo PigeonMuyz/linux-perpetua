@@ -1,0 +1,25 @@
+--- a/connectivity/wlan/core/gen4m/os/linux/plat/mt6873/plat_priv.c
++++ b/connectivity/wlan/core/gen4m/os/linux/plat/mt6873/plat_priv.c
+@@ -27,6 +27,13 @@
+ #define DOMAIN_CONN	2
+ #endif
+ 
++/*
++ * Leave CPU frequency and task placement to the MT6873 cpufreq governor.
++ * The vendor boost path pins every policy above the highest device OPP
++ * and does not release its QoS requests on driver unload. Use gen4m's
++ * weak defaults in gl_kal.c, retaining this board's EMI and firmware IDs.
++ */
++#ifdef BOMB_VENDOR_CPU_BOOST
+ #define MAX_CPU_FREQ (3 * 1024 * 1024) /* in kHZ */
+ #define MAX_CLUSTER_NUM  3
+ #define CPU_ALL_CORE (0xff)
+@@ -209,6 +216,8 @@
+ 	return 0;
+ }
+ 
++#endif /* BOMB_VENDOR_CPU_BOOST */
++
+ #ifdef CONFIG_MTK_EMI
+ void kalSetEmiMpuProtection(phys_addr_t emiPhyBase, bool enable)
+ {

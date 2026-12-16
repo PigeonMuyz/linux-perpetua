@@ -1,0 +1,105 @@
+--- a/connectivity/common/common_main/platform/mtk_wcn_consys_hw.c
++++ b/connectivity/common/common_main/platform/mtk_wcn_consys_hw.c
+@@ -40,6 +40,7 @@
+ #include "mtk_wcn_consys_hw.h"
+ #include "wmt_ic.h"
+ #include <linux/of_reserved_mem.h>
++#include <linux/sizes.h>
+ #include <linux/pinctrl/consumer.h>
+ #include <linux/of_gpio.h>
+ #include <connectivity_build_in_adapter.h>
+@@ -279,47 +280,21 @@
+ 		return -1;
+ 	}
+ 
+-	rmem = of_reserved_mem_lookup(np);
++	/* The bomb DT reserves an aligned 4 MiB window below 3 GiB.
++	 * Never fall back to an unreserved LK address before memset_io().
++	 */
++	rmem = of_property_read_bool(np, "no-map") ? of_reserved_mem_lookup(np) : NULL;
+ 	of_node_put(np);
+ 
+-	if (!rmem) {
+-		WMT_PLAT_PR_INFO("no memory-region\n");
+-		return -1;
++	if (!rmem || rmem->size != SZ_4M || !IS_ALIGNED(rmem->base, SZ_16M) ||
++	    rmem->base < 0x40000000ULL || rmem->base > 0xc0000000ULL - SZ_4M) {
++		WMT_PLAT_PR_ERR("invalid CONSYS reserved memory\n");
++		return -EINVAL;
+ 	}
+ 
+ 	gConEmiPhyBase = rmem->base;
+ 	gConEmiSize = rmem->size;
+ 	WMT_PLAT_PR_INFO("%s emi_addr 0x%pa, emi_size %llu\n", __func__, &gConEmiPhyBase, gConEmiSize);
+-#endif
+-	return 0;
+-}
+-
+-static int wmt_allocate_connsys_emi_by_lk2(struct platform_device *pdev)
+-{
+-#ifdef ALLOCATE_CONNSYS_EMI_FROM_KO
+-	struct device_node *node;
+-	unsigned int phy_addr = 0;
+-	unsigned int phy_size = 0;
+-
+-	node = pdev->dev.of_node;
+-	if (!node) {
+-		WMT_PLAT_PR_INFO("%s: unable to get consys node\n", __func__);
+-		return -1;
+-	}
+-
+-	if (of_property_read_u32(node, "emi-addr", &phy_addr)) {
+-		WMT_PLAT_PR_INFO("%s: unable to get emi_addr\n", __func__);
+-		return -1;
+-	}
+-
+-	if (of_property_read_u32(node, "emi-size", &phy_size)) {
+-		WMT_PLAT_PR_INFO("%s: unable to get emi_size\n", __func__);
+-		return -1;
+-	}
+-
+-	WMT_PLAT_PR_INFO("%s emi_addr %x, emi_size %x\n", __func__, phy_addr, phy_size);
+-	gConEmiPhyBase = phy_addr;
+-	gConEmiSize = phy_size;
+ #endif
+ 	return 0;
+ }
+@@ -382,7 +357,7 @@
+ 	}
+ 
+ 	if (wmt_allocate_connsys_emi(pdev) < 0)
+-		wmt_allocate_connsys_emi_by_lk2(pdev);
++		return -EINVAL;
+ 
+ 	wmt_thermal_register(pdev);
+ 
+@@ -417,6 +392,12 @@
+ 			wmt_consys_ic_ops->consys_ic_emi_mpu_set_region_protection();
+ 
+ 		pConnsysEmiStart = ioremap(gConEmiPhyBase, gConEmiSize);
++		if (!pConnsysEmiStart) {
++			gConEmiPhyBase = 0;
++			gConEmiSize = 0;
++			pm_runtime_disable(&pdev->dev);
++			return -ENOMEM;
++		}
+ 		WMT_PLAT_PR_INFO("Clearing Connsys EMI (virtual(0x%p) physical(0x%pa)) %llu bytes\n",
+ 				   pConnsysEmiStart, &gConEmiPhyBase, gConEmiSize);
+ 		memset_io(pConnsysEmiStart, 0, gConEmiSize);
+@@ -1067,6 +1048,16 @@
+ 		}
+ 	}
+ 
++	/* Driver registration also succeeds when probe failed or deferred.
++	 * Do not let the launcher issue commands against an unbound device.
++	 */
++	if (iRet)
++		return iRet;
++	if (!atomic_read(&g_probe_called) || !wmt_consys_ic_ops) {
++		platform_driver_unregister(&mtk_wmt_dev_drv);
++		return -ENODEV;
++	}
++
+ 	if (wmt_consys_ic_ops->consys_ic_pmic_register_device) {
+ 		iRet = wmt_consys_ic_ops->consys_ic_pmic_register_device();
+ 		if (iRet)
